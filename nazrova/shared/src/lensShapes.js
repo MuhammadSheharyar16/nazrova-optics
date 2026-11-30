@@ -118,5 +118,20 @@ export function topArc(pts, cutoff = -0.05) {
   return out;
 }
 
+const outlineCache = new WeakMap();
+
+/**
+ * The lens outline for a model: its own measured outline (model.outline, from the front photo) when it has one,
+ * otherwise the outline of its shape. Same unit box and orientation as lensOutline().
+ */
+export function modelOutline(model, count = 96) {
+  const own = model?.outline;
+  if (!Array.isArray(own) || own.length < 12) return lensOutline(model?.shape, count);
+  let byCount = outlineCache.get(own);
+  if (!byCount) outlineCache.set(own, (byCount = new Map()));
+  if (!byCount.has(count)) byCount.set(count, resample(own, count));
+  return byCount.get(count);
+}
+
 /** Default lens height/width ratio for a shape. */
 export const shapeRatio = (shapeId) => (SHAPES[shapeId] ?? SHAPES.rectangle).ratio;

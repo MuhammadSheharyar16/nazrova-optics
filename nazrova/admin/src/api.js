@@ -37,3 +37,16 @@ export async function download(path, filename) {
 export const money = (n) => "Rs " + Math.round(Number(n) || 0).toLocaleString("en-PK");
 export const date = (s) => (s ? new Date(s.replace(" ", "T") + "Z").toLocaleDateString("en-PK", { day: "numeric", month: "short", year: "numeric" }) : "");
 export const dateTime = (s) => (s ? new Date(s.replace(" ", "T") + "Z").toLocaleString("en-PK", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+
+/** Upload an image (Blob/File) for a product. Returns its URL (/api/uploads/…). */
+export async function uploadImage(blob) {
+  const res = await fetch("/api/admin/uploads", {
+    method: "POST",
+    headers: { "Content-Type": blob.type, Authorization: "Bearer " + session.token },
+    body: blob,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 || res.status === 403) window.dispatchEvent(new Event("admin-logout"));
+  if (!res.ok) throw new Error(data.error || "Upload failed. Please try again.");
+  return data.url;
+}

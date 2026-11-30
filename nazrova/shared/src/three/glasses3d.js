@@ -5,7 +5,7 @@
 // camera), y is up, the temples point back along -Z. Total frame width = `width`.
 
 import * as THREE from "three";
-import { lensOutline, topArc } from "../lensShapes.js";
+import { modelOutline, topArc } from "../lensShapes.js";
 import { normalizeModel, hingeY, TINTS } from "../frame2d.js";
 
 const WRAP = 0.07; // radians each lens is turned back (face-form wrap)
@@ -96,7 +96,7 @@ export function buildGlasses(model, color = "#1E1028", opts = {}) {
   const t = W * m.rimThickness;
   const depth = m.material === "metal" ? t * 1.2 : W * 0.03;
   const hy = -hingeY(m, W); // y up
-  const unit = lensOutline(m.shape, 128);
+  const unit = modelOutline(m, 128);
 
   const root = new THREE.Group();
   const body = frameMaterial(color, m.material);

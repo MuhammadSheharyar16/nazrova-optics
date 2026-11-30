@@ -1,5 +1,9 @@
 // Admin dashboard API. Every route needs a staff or admin login.
-import { Router } from "express";
+import express, { Router } from "express";
+import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { UPLOADS_DIR } from "../lib/config.js";
 import { all, get, run, httpError, moveStock, getSettings, saveSettings } from "../db.js";
 import { requireStaff, requireAdmin, hashPassword, checkPassword, publicUser } from "../lib/auth.js";
 import { listProducts, getProduct, saveProduct } from "../lib/products.js";
@@ -55,6 +59,22 @@ r.get("/products/:id", (req, res) => {
   if (!p) throw httpError(404, "Product not found");
   res.json(p);
 });
+// Product photo upload: the image file is the request body. Returns { url }.
+const IMAGE_TYPES = {
+  png: (b) => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
+  jpg: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  webp: (b) => b.length > 12 && b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP",
+};
+r.post("/uploads", express.raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "10mb" }), (req, res) => {
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || !buf.length) throw httpError(400, "Send a PNG, JPG or WebP image (up to 10 MB)");
+  const ext = Object.keys(IMAGE_TYPES).find((k) => IMAGE_TYPES[k](buf));
+  if (!ext) throw httpError(400, "That file is not a PNG, JPG or WebP image");
+  const name = `${randomBytes(16).toString("hex")}.${ext}`;
+  writeFileSync(join(UPLOADS_DIR, name), buf);
+  res.status(201).json({ url: `/api/uploads/${name}` });
+});
+
 r.post("/products", (req, res) => res.status(201).json(saveProduct(req.body, null, req.user.id)));
 r.put("/products/:id", (req, res) => res.json(saveProduct(req.body, Number(req.params.id), req.user.id)));
 r.delete("/products/:id", (req, res) => {

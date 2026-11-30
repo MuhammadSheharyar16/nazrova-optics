@@ -25,6 +25,7 @@ export default function Product() {
   const [qty, setQty] = useState(1);
   const [view, setView] = useState("angle");
   const [fold, setFold] = useState(0);
+  const [media, setMedia] = useState("3d"); // "3d" or a photo URL shown in the big box
   const [tint, setTint] = useState(null); // lens previewed on the 3D frame (null = the frame's own lens)
 
   useEffect(() => {
@@ -36,6 +37,7 @@ export default function Product() {
       setVi(first < 0 ? 0 : first);
       setLensId(lensPackagesFor(d.product.category)[0]?.id);
       setTint(null);
+      setMedia("3d");
     }).catch((e) => setError(e.message));
   }, [slug]);
 
@@ -50,6 +52,7 @@ export default function Product() {
   const stockNote = !v.stock ? ["out", "Out of stock in this colour"] : v.stock <= v.lowStock ? ["low", `Hurry, only ${v.stock} left`] : ["ok", "In stock, ships in 48 hours"];
   const wished = wishlist.includes(p.id);
   const shownTint = tint ?? p.model.tint ?? "clear";
+  const photoList = [p.photos?.main, ...(p.photos?.gallery ?? []), p.photos?.top].filter(Boolean);
   const pickLens = (l) => { setLensId(l.id); if (l.tint) setTint(l.tint); };
   const setEye = (side, k, val) => setRx((r) => ({ ...r, [side]: { ...r[side], [k]: val } }));
 
@@ -73,8 +76,9 @@ export default function Product() {
       <div className="pdp">
         <div className="viewer-box">
           <div className="viewer">
+            {media !== "3d" ? <img className="viewer-photo" src={media} alt={p.name} /> : <>
             <Suspense fallback={<div className="spinner" />}>
-              <GlassesViewer model={p.model} color={v.colorHex} tint={shownTint} view={view} fold={fold} />
+              <GlassesViewer model={p.model} photos={p.photos} size={p.size} color={v.colorHex} tint={shownTint} view={view} fold={fold} />
             </Suspense>
             <div className="tools">
               {[["front", "Front"], ["angle", "Angle"], ["side", "Side"], ["top", "Top"]].map(([id, label]) => (
@@ -83,10 +87,21 @@ export default function Product() {
               <button className={"chip" + (fold ? " on" : "")} onClick={() => setFold((f) => (f ? 0 : 1))}>{fold ? "Open temples" : "Fold temples"}</button>
             </div>
             <span className="hint">Drag to spin · scroll to zoom</span>
+            </>}
           </div>
+          {photoList.length > 0 && (
+            <div className="media-strip" role="tablist" aria-label="Photos">
+              <button role="tab" aria-selected={media === "3d"} className={media === "3d" ? "on" : ""} onClick={() => setMedia("3d")}><b>3D</b></button>
+              {photoList.map((u, i) => (
+                <button key={u} role="tab" aria-selected={media === u} className={media === u ? "on" : ""} onClick={() => setMedia(u)}>
+                  <img src={u} alt={`${p.name} photo ${i + 1}`} loading="lazy" />
+                </button>
+              ))}
+            </div>
+          )}
           <div style={{ marginTop: 14 }}>
             <b className="small">Try different lenses on this frame</b>
-            <LensPicker value={shownTint} onChange={setTint} />
+            <LensPicker value={shownTint} onChange={(t) => { setTint(t); setMedia("3d"); }} />
           </div>
           <div className="row" style={{ marginTop: 14 }}>
             <Link to={`/try-on?p=${p.slug}&c=${vi}&t=${shownTint}`} className="btn btn-dark" style={{ flex: 1 }}><CameraIcon width={18} /> Try on with AI</Link>

@@ -42,7 +42,7 @@ export default function Products() {
                 const low = p.variants.some((v) => v.stock <= v.lowStock);
                 return (
                   <tr key={p.id} className="click" onClick={() => nav(`/products/${p.id}`)}>
-                    <td><div className="thumb"><FrameThumb model={p.model} color={p.variants[0]?.colorHex} fill={0.95} /></div></td>
+                    <td><div className="thumb">{p.photos?.main || p.photos?.front ? <img src={p.photos.main || p.photos.front} alt="" /> : <FrameThumb model={p.model} color={p.variants[0]?.colorHex} fill={0.95} />}</div></td>
                     <td><b>{p.name}</b><div className="muted small">{p.shape} · {p.material} · {p.rim} rim</div></td>
                     <td>{CATEGORIES.find((c) => c.id === p.category)?.label}</td>
                     <td>{p.variants.map((v) => <span key={v.id} className="sw" title={`${v.colorName}: ${v.stock}`} style={{ ...swatchStyle(v.colorHex), marginRight: 4 }} />)}</td>

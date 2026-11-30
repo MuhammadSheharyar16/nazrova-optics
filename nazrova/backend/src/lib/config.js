@@ -8,6 +8,8 @@ export const BACKEND_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "
 export const ROOT_DIR = join(BACKEND_DIR, "..");
 export const DATA_DIR = join(BACKEND_DIR, "data");
 mkdirSync(DATA_DIR, { recursive: true });
+export const UPLOADS_DIR = join(DATA_DIR, "uploads"); // product photos, served at /api/uploads/<file>
+mkdirSync(UPLOADS_DIR, { recursive: true });
 
 for (const f of [join(ROOT_DIR, ".env"), join(BACKEND_DIR, ".env")]) {
   if (existsSync(f)) process.loadEnvFile(f);

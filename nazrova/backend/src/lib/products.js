@@ -1,6 +1,6 @@
 // Reading and saving products with their colour variants.
 import { all, get, run, tx, httpError, moveStock } from "../db.js";
-import { CATEGORIES, GENDERS, MATERIALS, RIMS, SHAPES } from "@nazrova/shared";
+import { CATEGORIES, GENDERS, MATERIALS, RIMS, SHAPES, PHOTO_TUNE, photoTune } from "@nazrova/shared";
 
 function variantsOf(productIds) {
   if (!productIds.length) return new Map();
@@ -26,6 +26,7 @@ export function shapeProduct(p, variants = []) {
     shape: p.shape, material: p.material, rim: p.rim,
     price: p.price, comparePrice: p.compare_price, description: p.description,
     model: { ...JSON.parse(p.model_json || "{}"), shape: p.shape, material: p.material, rim: p.rim },
+    photos: JSON.parse(p.photos_json || "{}"),
     size: { label: p.size_label, frameWidth: p.frame_width_mm, lensWidth: p.lens_width_mm, bridge: p.bridge_mm, temple: p.temple_mm },
     rating: p.rating, reviews: p.reviews, featured: !!p.featured, active: !!p.active,
     createdAt: p.created_at, updatedAt: p.updated_at,
@@ -112,6 +113,7 @@ export function saveProduct(body, id = null, userId = null) {
     compare_price: body.comparePrice ? Math.round(Number(body.comparePrice)) : null,
     description: String(body.description || ""),
     model_json: JSON.stringify(cleanModel(body.model || {})),
+    photos_json: JSON.stringify(cleanPhotos(body.photos || {})),
     size_label: String(body.size?.label || "Medium"),
     frame_width_mm: num(body.size?.frameWidth), lens_width_mm: num(body.size?.lensWidth),
     bridge_mm: num(body.size?.bridge), temple_mm: num(body.size?.temple),
@@ -175,6 +177,25 @@ function num(v) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+// Only accept links to files uploaded through /api/admin/uploads.
+const UPLOAD_URL = /^\/api\/uploads\/[a-f0-9]{32}\.(png|jpg|webp)$/;
+const photoUrl = (u) => (typeof u === "string" && UPLOAD_URL.test(u) ? u : undefined);
+
+function cleanPhotos(ph) {
+  const out = {};
+  for (const k of ["main", "front", "side", "top"]) if (photoUrl(ph[k])) out[k] = ph[k];
+  if (out.side) out.sideFacing = ph.sideFacing === "right" ? "right" : "left";
+  const gallery = (Array.isArray(ph.gallery) ? ph.gallery : []).map(photoUrl).filter(Boolean).slice(0, 12);
+  if (gallery.length) out.gallery = gallery;
+  // fine-tuning for the photo 3D: keep only values that differ from the defaults
+  if (out.front && ph.tune && typeof ph.tune === "object") {
+    const t = photoTune(ph.tune), tune = {};
+    for (const k of Object.keys(PHOTO_TUNE)) if (t[k] !== PHOTO_TUNE[k].value) tune[k] = t[k];
+    if (Object.keys(tune).length) out.tune = tune;
+  }
+  return out;
+}
+
 function cleanModel(m) {
   const out = {};
   for (const k of ["lensWidth", "bridge", "ratio", "rimThickness"]) {
@@ -182,5 +203,12 @@ function cleanModel(m) {
     if (Number.isFinite(n) && n > 0 && n < 2) out[k] = n;
   }
   if (typeof m.tint === "string") out.tint = m.tint;
+  // lens outline measured from the front photo: 24-160 points inside the unit box
+  if (Array.isArray(m.outline) && m.outline.length >= 24 && m.outline.length <= 160) {
+    const pts = m.outline.map((p) => (Array.isArray(p) ? p.map(Number) : []));
+    if (pts.every((p) => p.length === 2 && p.every((v) => Number.isFinite(v) && Math.abs(v) <= 0.6))) {
+      out.outline = pts.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
+    }
+  }
   return out;
 }

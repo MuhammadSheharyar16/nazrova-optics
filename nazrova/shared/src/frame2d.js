@@ -4,7 +4,7 @@
 // Local box: origin at the centre of the eye line, total frame width W,
 // x to the right, y DOWN (canvas convention).
 
-import { lensOutline, shapeRatio, topArc } from "./lensShapes.js";
+import { modelOutline, shapeRatio, topArc } from "./lensShapes.js";
 
 // `kind`: "clear" lenses for everyday/computer use, "sun" for sunglasses. `swatch` is the picker dot colour.
 export const TINTS = {
@@ -33,6 +33,7 @@ export function normalizeModel(m = {}) {
     tint: m.tint ?? "clear",
     brow: m.brow ?? shape === "clubmaster",
     doubleBridge: m.doubleBridge ?? shape === "aviator",
+    outline: Array.isArray(m.outline) && m.outline.length >= 12 ? m.outline : null, // measured from the front photo
   };
 }
 
@@ -76,7 +77,7 @@ export function paintFor(ctx, color) {
 
 /** Trace one lens outline. s = -1 left lens, +1 right lens. part: "all" | "top". */
 function lensPath(ctx, g, s, part = "all") {
-  const pts = lensOutline(g.m.shape);
+  const pts = modelOutline(g.m);
   const P = ([x, y]) => [s * (g.c + x * g.lw), -y * g.lh];
   if (part === "top") {
     // the upper part as one continuous run
@@ -211,7 +212,7 @@ export function drawFrame2D(ctx, model, color, W, opts = {}) {
 /** Height of the hinge (where the temple arm starts), local px, y down. */
 export function hingeY(model, W) {
   const g = geometry(model, W);
-  const pts = lensOutline(g.m.shape);
+  const pts = modelOutline(g.m);
   // highest point on the outer quarter of the lens, a little below the top
   const outer = pts.filter(([x]) => x > 0.3);
   const top = Math.max(...outer.map(([, y]) => y));

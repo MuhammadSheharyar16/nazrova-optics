@@ -1,6 +1,6 @@
 // Camera / photo canvas with the selected frame fitted to the face by AI (MediaPipe).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { drawFrame2D, drawTemple2D, hingeY } from "@nazrova/shared";
+import { drawFrame2D, drawTemple2D, hingeY, preparePhotoFrame, tintedLens, TINTS } from "@nazrova/shared";
 import { detectImage, detectVideo, loadFaceTracker } from "./faceTracker.js";
 import { computePose, PoseSmoother, FaceShapeEstimator, classifyFace, faceRatios } from "./fit.js";
 import { CameraIcon, UploadIcon } from "../components/Icons.jsx";
@@ -8,7 +8,8 @@ import { CameraIcon, UploadIcon } from "../components/Icons.jsx";
 const MAX_PHOTO_SIDE = 1280;
 
 /**
- * settings: { model, color, tint (lens id from TINTS), size (0.8-1.25), lift (-0.12..0.12) }
+ * settings: { model, photos, color, tint (lens id from TINTS), size (0.8-1.25), lift (-0.12..0.12) }
+ *   when photos.front exists, the real front photo cut-out is drawn instead of the drawn frame
  * onFaceShape(id) is called with "oval" | "round" | ... when the AI has a guess.
  */
 export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
@@ -23,12 +24,26 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
   const shapeEst = useRef(new FaceShapeEstimator());
   const photoRef = useRef(null);
   const lastShapeAt = useRef(0);
+  const photoFrame = useRef(null); // { url, front }: prepared photo cut-out for the current product
+  const [photoTick, setPhotoTick] = useState(0);
 
   const [mode, setMode] = useState("idle"); // idle | loading | live | photo
   const [modelReady, setModelReady] = useState(false);
   const [faceFound, setFaceFound] = useState(true);
   const [error, setError] = useState("");
   settingsRef.current = settings;
+
+  const frontUrl = settings?.photos?.front;
+  useEffect(() => {
+    let live = true;
+    photoFrame.current = null;
+    if (frontUrl) {
+      preparePhotoFrame({ front: frontUrl })
+        .then((p) => { if (live) { photoFrame.current = { url: frontUrl, front: p.front }; setPhotoTick((n) => n + 1); } })
+        .catch((e) => console.warn("Photo frame failed, using the drawn frame", e));
+    }
+    return () => { live = false; };
+  }, [frontUrl]);
 
   useEffect(() => {
     loadFaceTracker()
@@ -51,7 +66,8 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
 
     const raw = computePose(lm, W, H, mirror);
     const pose = smooth ? smoother.current.push(raw) : raw;
-    const { model, color, tint, size, lift } = settingsRef.current;
+    const { model, color, tint, size, lift, photos } = settingsRef.current;
+    const photo = photoFrame.current?.url === photos?.front ? photoFrame.current.front : null;
     const FW = pose.width * size;
     const yOff = lift * FW;
     const { X, Y, Z } = pose;
@@ -61,7 +77,8 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
     const turn = Math.abs(pose.yaw);
     if (turn > 0.08) {
       const s = pose.nearSide === "a" ? -1 : 1;
-      const from = proj((s * FW) / 2, hingeY(model, FW) + yOff);
+      const hy = photo ? (photo.hinge - photo.eyeLine) * FW * photo.aspect : hingeY(model, FW);
+      const from = proj((s * FW) / 2, hy + yOff);
       const to = proj(s * pose.width * 0.48, -pose.width * 0.045, s < 0 ? pose.earDepthA : pose.earDepthB);
       drawTemple2D(ctx, from, to, model, color, FW, Math.min(1, (turn - 0.08) / 0.1));
     }
@@ -69,7 +86,19 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
     ctx.save();
     ctx.setTransform(X.x, X.y, Y.x, Y.y, pose.x, pose.y);
     ctx.translate(0, yOff);
-    drawFrame2D(ctx, model, color, FW, { tint });
+    if (photo) {
+      // real photo: the photo's eye line sits on the face's eye line
+      const PH = FW * photo.aspect;
+      const top = -photo.eyeLine * PH;
+      ctx.shadowColor = "rgba(0,0,0,0.28)";
+      ctx.shadowBlur = FW * 0.025;
+      ctx.shadowOffsetY = FW * 0.012;
+      const lens = tintedLens(photo, (TINTS[tint ?? model.tint] ?? TINTS.clear).fill);
+      if (lens) ctx.drawImage(lens, -FW / 2, top, FW, PH);
+      ctx.drawImage(photo.canvas, -FW / 2, top, FW, PH);
+    } else {
+      drawFrame2D(ctx, model, color, FW, { tint });
+    }
     ctx.restore();
   }, []);
 
@@ -78,7 +107,7 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
       const p = photoRef.current;
       drawScene(p.img, p.lm, p.mirror, false);
     }
-  }, [settings, mode, drawScene]);
+  }, [settings, mode, drawScene, photoTick]);
 
   function stopCamera() {
     cancelAnimationFrame(rafRef.current);

@@ -1,11 +1,31 @@
 // Interactive 3D viewer for one frame: drag to spin, scroll to zoom, temples can fold.
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, ContactShadows, Environment, Lightformer, Float } from "@react-three/drei";
 import { buildGlasses } from "../three/glasses3d.js";
+import { buildPhotoGlasses } from "../three/photoGlasses3d.js";
+import { hasPhotoModel, preparePhotoFrame } from "../photoFrame.js";
 
 function Glasses({ model, color, tint, fold, float }) {
   const obj = useMemo(() => buildGlasses(model, color, { width: 1.4, tint }), [JSON.stringify(model), color, tint]);
+  return <Spin obj={obj} fold={fold} float={float} />;
+}
+
+/** 3D frame built from the product's own front + side photos. */
+function PhotoGlasses({ photos, tint, templeRatio, fold, float, onError }) {
+  const [prepared, setPrepared] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setPrepared(null);
+    preparePhotoFrame(photos).then((p) => live && setPrepared(p)).catch((e) => live && onError?.(e));
+    return () => { live = false; };
+  }, [photos.front, photos.side, photos.sideFacing]);
+  const tuneKey = JSON.stringify(photos.tune ?? {});
+  const obj = useMemo(() => prepared && buildPhotoGlasses(prepared, { width: 1.4, tint, templeRatio, tune: photos.tune }), [prepared, tint, templeRatio, tuneKey]);
+  return obj ? <Spin obj={obj} fold={fold} float={float} /> : null;
+}
+
+function Spin({ obj, fold, float }) {
   useEffect(() => () => obj.userData.dispose(), [obj]);
   const f = useRef(fold);
   useFrame(() => {
@@ -49,12 +69,17 @@ function CameraRig({ view, controls }) {
  * @param fold       0 = open, 1 = temples folded
  * @param view       "front" | "angle" | "side" | "top" (camera glides there when it changes)
  * @param autoRotate slowly spin
- * @param background CSS background behind the canvas (transparent by default)
+ * @param photos     product.photos: when it has a front photo, the 3D frame is built from the photos
+ * @param size       product.size (mm), used to get the temple length right for photo frames
  */
 export default function GlassesViewer({
-  model, color, tint, fold = 0, view = "angle", autoRotate = false, float = true, zoom = true, style, className,
+  model, color, tint, fold = 0, view = "angle", autoRotate = false, float = true, zoom = true, style, className, photos, size,
 }) {
   const controls = useRef(null);
+  const [photoFailed, setPhotoFailed] = useState(false);
+  useEffect(() => setPhotoFailed(false), [photos?.front, photos?.side]);
+  const usePhotos = hasPhotoModel(photos) && !photoFailed;
+  const templeRatio = size?.temple && size?.frameWidth ? size.temple / size.frameWidth : undefined;
   return (
     <div className={className} style={{ width: "100%", height: "100%", touchAction: "none", ...style }}>
       <Canvas camera={{ position: VIEWS[view] ?? VIEWS.angle, fov: 38 }} dpr={[1, 2]} gl={{ antialias: true, alpha: true }}>
@@ -67,7 +92,10 @@ export default function GlassesViewer({
           <Lightformer form="rect" intensity={1.4} color="#B9A2DA" position={[4, 0.5, -1]} scale={[2, 4, 1]} />
           <Lightformer form="circle" intensity={2} position={[0, -3, 2]} scale={3} />
         </Environment>
-        <Glasses model={model} color={color} tint={tint} fold={fold} float={float} />
+        {usePhotos
+          ? <PhotoGlasses photos={photos} tint={tint ?? model?.tint} templeRatio={templeRatio} fold={fold} float={float}
+              onError={(e) => { console.warn(e); setPhotoFailed(true); }} />
+          : <Glasses model={model} color={color} tint={tint} fold={fold} float={float} />}
         <ContactShadows position={[0, -0.55, 0]} opacity={0.35} scale={4} blur={2.4} far={1.2} />
         <OrbitControls ref={controls} enablePan={false} enableZoom={zoom} minDistance={1.3} maxDistance={4.2}
           autoRotate={autoRotate} autoRotateSpeed={1.4} />

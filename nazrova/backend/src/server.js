@@ -4,7 +4,7 @@
 import express from "express";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { config, ROOT_DIR } from "./lib/config.js";
+import { config, ROOT_DIR, UPLOADS_DIR } from "./lib/config.js";
 import { get } from "./db.js";
 import { attachUser } from "./lib/auth.js";
 import { seedIfEmpty } from "./seed.js";
@@ -23,6 +23,9 @@ app.use((_req, res, next) => {
   next();
 });
 app.use("/api", attachUser);
+
+// Uploaded product photos (file names are random, so they can be cached for a long time)
+app.use("/api/uploads", express.static(UPLOADS_DIR, { maxAge: "365d", immutable: true, index: false, fallthrough: false }));
 
 app.get("/api/health", (_req, res) => res.json({ ok: true, products: get("SELECT COUNT(*) AS n FROM products").n }));
 app.use("/api", storeRoutes);

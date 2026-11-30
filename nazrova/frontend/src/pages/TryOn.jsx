@@ -31,7 +31,7 @@ export default function TryOn() {
 
   const choose = (p) => { setSp({ p: p.slug }, { replace: true }); setVi(0); };
   const shownTint = tint ?? current?.model.tint ?? "clear";
-  const settings = useMemo(() => current && { model: current.model, color: variant.colorHex, tint: shownTint, size, lift },
+  const settings = useMemo(() => current && { model: current.model, photos: current.photos, color: variant.colorHex, tint: shownTint, size, lift },
     [current, variant, shownTint, size, lift]);
 
   return (
@@ -114,7 +114,7 @@ export default function TryOn() {
             <div className="frame-pick">
               {list.map((p) => (
                 <button key={p.id} className={p.id === current?.id ? "on" : ""} onClick={() => choose(p)} title={p.name}>
-                  <div className="t"><FrameThumb model={p.model} color={p.variants[0]?.colorHex} fill={0.92} /></div>
+                  <div className="t">{p.photos?.front ? <img src={p.photos.front} alt="" loading="lazy" /> : <FrameThumb model={p.model} color={p.variants[0]?.colorHex} fill={0.92} />}</div>
                   {picks.includes(p.shape) && <span style={{ color: "var(--saffron-2)" }}>✦ </span>}{p.name}
                 </button>
               ))}

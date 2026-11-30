@@ -76,6 +76,9 @@ the `.env` file in this folder. Log in, then change the password in **Admin → 
   automatically), add notes, see prescriptions, WhatsApp/call the customer, change payment status
 - **Products:** add/edit/hide frames, colours with SKU + stock, prices and sale prices, and a live **3D designer**
   (shape, material, rim, tint, lens size, bridge, rim thickness)
+- **Product photos:** main photo for the shop list, extra angle photos, and front + side photos (shot on a plain
+  white background). The background is removed in the browser, and the front + side cut-outs become a photo-real
+  3D frame (spin, zoom, fold) and are used in the AI try-on. Files are stored in `backend/data/uploads/`; back this folder up with the database.
 - **Stock:** low-stock and sold-out filters, add/remove/set stock with a reason, full stock history per SKU,
   alert levels, CSV export for Excel
 - **Customers, eye-test bookings, coupons, store settings, team members** (admin or staff role)

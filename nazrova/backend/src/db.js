@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS products (
   compare_price INTEGER,
   description TEXT NOT NULL DEFAULT '',
   model_json TEXT NOT NULL DEFAULT '{}',           -- 3D/2D frame parameters
+  photos_json TEXT NOT NULL DEFAULT '{}',          -- uploaded photos: main, front/side cut-outs, gallery
   size_label TEXT NOT NULL DEFAULT 'Medium',
   frame_width_mm INTEGER, lens_width_mm INTEGER, bridge_mm INTEGER, temple_mm INTEGER,
   rating REAL NOT NULL DEFAULT 4.5,
@@ -150,6 +151,10 @@ CREATE INDEX IF NOT EXISTS idx_items_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
 CREATE INDEX IF NOT EXISTS idx_moves_variant ON stock_movements(variant_id);
 `);
+
+// Columns added after the first release (older databases get them here).
+const productCols = new Set(db.prepare("PRAGMA table_info(products)").all().map((c) => c.name));
+if (!productCols.has("photos_json")) db.exec("ALTER TABLE products ADD COLUMN photos_json TEXT NOT NULL DEFAULT '{}'");
 
 /** Run fn inside a transaction; rolls back if it throws. */
 export function tx(fn) {

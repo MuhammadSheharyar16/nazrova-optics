@@ -3,3 +3,4 @@ export * from "./catalog.js";
 export * from "./lensShapes.js";
 export * from "./frame2d.js";
 export * from "./crew.js";
+export * from "./photoFrame.js";

@@ -40,7 +40,9 @@ export default function ProductCard({ p, badge }) {
         <HeartIcon filled={wished} />
       </button>
       <Link to={`/p/${p.slug}`} className="media" aria-label={p.name}>
-        <FrameThumb model={p.model} color={v?.colorHex} fill={0.82} />
+        {p.photos?.main ? <img className="media-img" src={p.photos.main} alt="" loading="lazy" />
+          : p.photos?.front ? <img className="media-img cut" src={p.photos.front} alt="" loading="lazy" />
+          : <FrameThumb model={p.model} color={v?.colorHex} fill={0.82} />}
         <div className="flags">
           {badge && <span className="badge badge-soft">{badge}</span>}
           {p.comparePrice > p.price && <span className="badge badge-sale">Sale</span>}
