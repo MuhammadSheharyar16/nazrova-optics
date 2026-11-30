@@ -1,6 +1,6 @@
 // Camera / photo canvas with the selected frame fitted to the face by AI (MediaPipe).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { drawFrame2D, drawTemple2D, hingeY, preparePhotoFrame, tintedLens, TINTS } from "@nazrova/shared";
+import { drawFrame2D, drawTemple2D, hingeY, photoTune, preparePhotoFrame, tintedLens, TINTS } from "@nazrova/shared";
 import { detectImage, detectVideo, loadFaceTracker } from "./faceTracker.js";
 import { computePose, PoseSmoother, FaceShapeEstimator, classifyFace, faceRatios } from "./fit.js";
 import { CameraIcon, UploadIcon } from "../components/Icons.jsx";
@@ -66,10 +66,13 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
 
     const raw = computePose(lm, W, H, mirror);
     const pose = smooth ? smoother.current.push(raw) : raw;
-    const { model, color, tint, size, lift, photos } = settingsRef.current;
+    const { model, color, tint, size, lift, photos, frameMm } = settingsRef.current;
     const photo = photoFrame.current?.url === photos?.front ? photoFrame.current.front : null;
-    const FW = pose.width * size;
-    const yOff = lift * FW;
+    const tu = photoTune(photos?.tune); // per-product try-on size / height set in the admin
+    // real size: an adult face is about 140 mm wide at the temples, so a 130 mm frame is drawn 130/140 of it
+    const mm = Number(frameMm) > 80 && Number(frameMm) < 180 ? Number(frameMm) / 140 : 1;
+    const FW = pose.width * size * tu.tryonScale * mm;
+    const yOff = (lift + tu.tryonLift) * FW;
     const { X, Y, Z } = pose;
     const proj = (u, v, w = 0) => ({ x: pose.x + X.x * u + Y.x * v + Z.x * w, y: pose.y + X.y * u + Y.y * v + Z.y * w });
 
@@ -77,7 +80,7 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
     const turn = Math.abs(pose.yaw);
     if (turn > 0.08) {
       const s = pose.nearSide === "a" ? -1 : 1;
-      const hy = photo ? (photo.hinge - photo.eyeLine) * FW * photo.aspect : hingeY(model, FW);
+      const hy = photo ? (photo.hinge - photo.eyeLine) * (FW / Math.max(0.3, (photo.hingeR ?? 1) - (photo.hingeL ?? 0))) * photo.aspect : hingeY(model, FW);
       const from = proj((s * FW) / 2, hy + yOff);
       const to = proj(s * pose.width * 0.48, -pose.width * 0.045, s < 0 ? pose.earDepthA : pose.earDepthB);
       drawTemple2D(ctx, from, to, model, color, FW, Math.min(1, (turn - 0.08) / 0.1));
@@ -88,14 +91,18 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
     ctx.translate(0, yOff);
     if (photo) {
       // real photo: the photo's eye line sits on the face's eye line
-      const PH = FW * photo.aspect;
+      // the photo can be wider than the frame (arm tips): scale so the hinges, not the photo edges, span FW
+      const between = Math.max(0.3, (photo.hingeR ?? 1) - (photo.hingeL ?? 0));
+      const PW = FW / between;
+      const left = -((photo.hingeL ?? 0) + between / 2) * PW;
+      const PH = PW * photo.aspect;
       const top = -photo.eyeLine * PH;
       ctx.shadowColor = "rgba(0,0,0,0.28)";
       ctx.shadowBlur = FW * 0.025;
       ctx.shadowOffsetY = FW * 0.012;
       const lens = tintedLens(photo, (TINTS[tint ?? model.tint] ?? TINTS.clear).fill);
-      if (lens) ctx.drawImage(lens, -FW / 2, top, FW, PH);
-      ctx.drawImage(photo.canvas, -FW / 2, top, FW, PH);
+      if (lens) ctx.drawImage(lens, left, top, PW, PH);
+      ctx.drawImage(photo.canvas, left, top, PW, PH);
     } else {
       drawFrame2D(ctx, model, color, FW, { tint });
     }

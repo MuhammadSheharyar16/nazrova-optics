@@ -4,7 +4,7 @@
 // Front / side / top cut-outs are kept as canvases ("pending") and uploaded when the product is saved.
 import { useEffect, useRef, useState } from "react";
 import {
-  autoTempleRect, checkFrontPhoto, checkPlainPhoto, checkSidePhoto, checkTopPhoto, cropCanvas, cutOutFrame, guessSideFacing, loadImage, toCanvas,
+  autoTempleRect, cleanProductPhoto, checkFrontPhoto, checkPlainPhoto, checkSidePhoto, checkTopPhoto, cropCanvas, cutOutFrame, guessSideFacing, loadImage, toCanvas,
 } from "@nazrova/shared";
 import { uploadImage } from "../api.js";
 import CameraCapture from "./CameraCapture.jsx";
@@ -20,14 +20,18 @@ async function fileToCanvas(file) {
   return c;
 }
 
-/** Check a normal photo and shrink it to a JPEG for fast pages. Throws with the reason when it fails a check. */
-async function compressCanvas(full, name = "Photo") {
+/**
+ * Check a normal photo, clean it up (white background, light and colour from the background) and shrink it to a
+ * JPEG for fast pages. Throws with the reason when it fails a check. Returns { blob, note }.
+ */
+async function compressCanvas(full, name = "Photo", clean = true) {
   const bad = checkPlainPhoto(full).filter((c) => !c.ok);
   if (bad.length) throw new Error(`${name}: ${bad.map((c) => c.fix).join(" ")}`);
-  const c = toCanvas(full, 1600);
+  const done = clean ? cleanProductPhoto(full) : { canvas: full, note: "" };
+  const c = toCanvas(done.canvas, 1600);
   const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.88));
   if (!blob) throw new Error("Could not read that image");
-  return blob;
+  return { blob, note: done.note, cleaned: !!done.cleaned };
 }
 
 export const canvasToPng = (c) => new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("Could not save the cut-out"))), "image/png"));
@@ -105,7 +109,7 @@ const SLOTS = {
 };
 
 /** One front / side / top slot: photo or camera, background removal, (side) temple box, checks, preview. */
-function CutoutSlot({ kind, url, pending, onPending, onRemove, facing, onFacing, onAccepted }) {
+function CutoutSlot({ kind, url, pending, onPending, onRemove, facing, onFacing, onAccepted, openCamera, onCameraClosed }) {
   const [source, setSource] = useState(null); // the photo as picked / taken
   const [base, setBase] = useState(null); // background removed
   const [baseUrl, setBaseUrl] = useState(null);
@@ -117,6 +121,7 @@ function CutoutSlot({ kind, url, pending, onPending, onRemove, facing, onFacing,
   const [checks, setChecks] = useState(null);
   const [error, setError] = useState("");
   const [camera, setCamera] = useState(false);
+  useEffect(() => { if (openCamera) setCamera(true); }, [openCamera]);
   const guessedFor = useRef(null);
   const side = kind === "side";
   const slot = SLOTS[kind];
@@ -150,7 +155,7 @@ function CutoutSlot({ kind, url, pending, onPending, onRemove, facing, onFacing,
     setChecks(list);
     if (!list.every((c) => c.ok)) { onPending(undefined); return; }
     onPending(out);
-    onAccepted?.(out);
+    onAccepted?.(out, base, source);
     // guess the side photo's direction once per new photo (the admin can change it after)
     if (side && guessedFor.current !== base) { guessedFor.current = base; onFacing(guessSideFacing(out)); }
   }, [base, rect]);
@@ -174,7 +179,7 @@ function CutoutSlot({ kind, url, pending, onPending, onRemove, facing, onFacing,
   const trying = !!base;
   const shown = trying ? preview : url;
   return (
-    <div className="photo-row">
+    <div className="photo-row" id={`photo-${kind}`}>
       <div className="photo-slot">
         <div className="row">
           <b style={{ flex: 1 }}>{slot.title}</b>
@@ -227,26 +232,94 @@ function CutoutSlot({ kind, url, pending, onPending, onRemove, facing, onFacing,
       <div className="examples">
         {slot.examples.map(([caption, Pic, ok]) => <Example key={caption} caption={caption} ok={ok}><Pic /></Example>)}
       </div>
-      {camera && <CameraCapture kind={kind} title={slot.title} onClose={() => setCamera(false)} onCapture={(c) => { setCamera(false); useNew(c); }} />}
+      {camera && <CameraCapture kind={kind} title={slot.title} onClose={() => { setCamera(false); onCameraClosed?.(); }} onCapture={(c) => { setCamera(false); useNew(c); }} />}
     </div>
   );
 }
 
-export default function ProductPhotos({ photos = {}, onChange, pending, onPending, onFrontAccepted, onTopAccepted }) {
+/** The photos a product needs for an accurate 3D model, in the order they are taken. */
+export const PHOTO_SET = [
+  { key: "front", label: "Front photo", how: "Exactly from the front, temples open" },
+  { key: "side", label: "Side photo", how: "Exactly from the side, only one arm showing" },
+  { key: "top", label: "Top photo", how: "Straight from above, temples open (recommended: makes the 3D curve exact)", optional: true },
+  { key: "main", label: "Main photo", how: "Your best shot for the shop list (45° view)" },
+];
+
+/** What is still missing before the product can be saved (the top photo is recommended, not required). */
+export function missingPhotos(photos = {}, pending = {}, size = {}) {
+  const has = (k) => !!(pending[k] || photos[k]);
+  const out = PHOTO_SET.filter((s) => !s.optional && !has(s.key)).map((s) => s.label.toLowerCase());
+  const mm = ["frameWidth", "lensWidth", "temple"].filter((k) => !(Number(size[k]) > 0));
+  if (mm.length) out.push("the frame sizes in mm (frame width, lens width, temple)");
+  return out;
+}
+
+export default function ProductPhotos({ photos = {}, onChange, pending, onPending, onFrontAccepted, onSideAccepted, onTopAccepted, size = {} }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [camera, setCamera] = useState(null); // "main" | "gallery"
+  const [guided, setGuided] = useState(null); // step of the guided photo session: front → side → top → main
+  const [guideDone, setGuideDone] = useState(false);
+  const has = (k) => !!(pending[k] || photos[k]);
+  const sizesOk = ["frameWidth", "lensWidth", "temple"].every((k) => Number(size[k]) > 0);
+  const quality = !has("front") ? 0 : !has("side") ? 1 : !has("top") ? 2 : 3;
+
+  // guided session: open each step's camera in turn; a step is skipped when that photo is already there
+  const [retake, setRetake] = useState(false);
+  const nextStep = (after) => {
+    const order = PHOTO_SET.map((x) => x.key);
+    for (let i = after ? order.indexOf(after) + 1 : 0; i < order.length; i++) if (retake || !has(order[i])) return order[i];
+    return null;
+  };
+  const goTo = (step) => {
+    setGuided(step);
+    if (!step) { setGuideDone(true); return; }
+    document.getElementById(`photo-${step}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (step === "main") setCamera("main");
+  };
+  const stepDone = (kind) => { if (guided === kind) goTo(nextStep(kind)); };
+  const wrap = (kind, fn) => (...args) => { fn?.(...args); stepDone(kind); };
   const set = (patch) => onChange((ph) => ({ ...ph, ...patch }));
   const gallery = photos.gallery ?? [];
   const has3d = !!(pending.front || photos.front);
 
+  const [cleanMsg, setCleanMsg] = useState("");
   async function uploadCanvases(items, apply) {
     setError("");
-    setBusy("Uploading…");
+    setBusy("Cleaning up and uploading…");
     try {
-      const urls = [];
-      for (const [canvas, name] of items) urls.push(await uploadImage(await compressCanvas(canvas, name)));
+      const urls = [], notes = [];
+      for (const [canvas, name] of items) {
+        const { blob, note } = await compressCanvas(canvas, name);
+        urls.push(await uploadImage(blob));
+        notes.push(note);
+      }
       apply(urls);
+      setCleanMsg(notes.length === 1 ? `Photo ${notes[0]}.` : `${notes.filter((n) => !n.startsWith("kept")).length} of ${notes.length} photos cleaned up.`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  // Clean up the main and gallery photos that were saved before (only the ones that can be improved are replaced)
+  async function cleanSaved() {
+    setError("");
+    setBusy("Cleaning up saved photos…");
+    try {
+      let fixed = 0;
+      const one = async (url) => {
+        const { blob, cleaned } = await compressCanvas(toCanvas(await loadImage(url), 2400), "Saved photo");
+        if (!cleaned) return url;
+        fixed++;
+        return uploadImage(blob);
+      };
+      const main = photos.main ? await one(photos.main) : undefined;
+      const gal = [];
+      for (const u of photos.gallery ?? []) gal.push(await one(u));
+      onChange((ph) => ({ ...ph, main, gallery: gal.length ? gal : ph.gallery }));
+      setCleanMsg(fixed ? `${fixed} saved photo${fixed > 1 ? "s" : ""} cleaned up. Press Save product to keep them.` : "Nothing to clean up: the saved photos have no plain background to correct against.");
     } catch (e) {
       setError(e.message);
     } finally {
@@ -265,6 +338,37 @@ export default function ProductPhotos({ photos = {}, onChange, pending, onPendin
       <div className="row"><h2 style={{ margin: 0, flex: 1 }}>Photos</h2>{busy && <span className="small muted">{busy}</span>}</div>
       {error && <div className="err" role="alert">{error}</div>}
 
+      <div className="photo-set">
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <b style={{ flex: 1 }}>Photo set for an accurate 3D</b>
+          <span className={"quality q" + quality}>3D quality: {["None yet", "Basic", "Good", "Best"][quality]}</span>
+        </div>
+        <ol className="set-list">
+          {PHOTO_SET.map((x) => (
+            <li key={x.key} className={has(x.key) ? "done" : ""}>
+              <span aria-hidden="true">{has(x.key) ? "✓" : "○"}</span> <b>{x.label}</b>{x.optional && <span className="badge" style={{ marginLeft: 6, background: "#eef", color: "#335" }}>recommended</span>} <span className="muted">— {x.how}</span>
+              {!has(x.key) && <button type="button" className="link-btn" onClick={() => goTo(x.key)}>take now</button>}
+            </li>
+          ))}
+          <li className={sizesOk ? "done" : ""}>
+            <span aria-hidden="true">{sizesOk ? "✓" : "○"}</span> <b>Sizes in mm</b> <span className="muted">— frame width, lens width and temple in Details (printed inside the temple, e.g. 52□18 145)</span>
+          </li>
+        </ol>
+        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+          <button type="button" className="btn" onClick={() => {
+            const all = PHOTO_SET.every((x) => has(x.key));
+            setRetake(all);
+            setGuideDone(false);
+            goTo(all ? "front" : PHOTO_SET.find((x) => !has(x.key)).key);
+          }}>
+            📷 {PHOTO_SET.every((x) => has(x.key)) ? "Retake all photos (guided)" : "Take all photos (guided)"}
+          </button>
+          <span className="small muted">Opens the camera for each photo in turn. Each one is taken by itself when the view is exactly right.</span>
+        </div>
+        {guided && <div className="small"><b>Step {PHOTO_SET.findIndex((x) => x.key === guided) + 1} of {PHOTO_SET.length}:</b> {PHOTO_SET.find((x) => x.key === guided)?.how}. <button type="button" className="link-btn" onClick={() => setGuided(null)}>stop</button></div>}
+        {guideDone && !guided && <div className="small" style={{ color: "#2f855a" }}><b>All photos taken.</b> Check the 3D on the right, then press Save product.</div>}
+      </div>
+
       <details className="photo-guide" open={!photos.main && !has3d}>
         <summary>How to take the photos</summary>
         <ul>
@@ -279,20 +383,31 @@ export default function ProductPhotos({ photos = {}, onChange, pending, onPendin
         <p className="small muted" style={{ margin: 0 }}>Front, side and top photos are only accepted when they pass every check.</p>
       </details>
 
-      <CutoutSlot kind="front" url={photos.front} pending={pending.front} onAccepted={onFrontAccepted}
+      <CutoutSlot kind="front" url={photos.front} pending={pending.front} onAccepted={wrap("front", onFrontAccepted)}
+        openCamera={guided === "front"} onCameraClosed={() => guided === "front" && setGuided(null)}
         onPending={(c) => onPending((p) => ({ ...p, front: c }))}
         onRemove={() => { onPending((p) => ({ ...p, front: undefined })); set({ front: undefined }); }} />
 
-      <CutoutSlot kind="side" url={photos.side} pending={pending.side}
+      <CutoutSlot kind="side" url={photos.side} pending={pending.side} onAccepted={wrap("side", onSideAccepted)}
+        openCamera={guided === "side"} onCameraClosed={() => guided === "side" && setGuided(null)}
         facing={photos.sideFacing ?? "left"} onFacing={(v) => set({ sideFacing: v })}
         onPending={(c) => onPending((p) => ({ ...p, side: c }))}
         onRemove={() => { onPending((p) => ({ ...p, side: undefined })); set({ side: undefined }); }} />
 
-      <CutoutSlot kind="top" url={photos.top} pending={pending.top} onAccepted={onTopAccepted}
+      <CutoutSlot kind="top" url={photos.top} pending={pending.top} onAccepted={wrap("top", onTopAccepted)}
+        openCamera={guided === "top"} onCameraClosed={() => guided === "top" && setGuided(null)}
         onPending={(c) => onPending((p) => ({ ...p, top: c }))}
         onRemove={() => { onPending((p) => ({ ...p, top: undefined })); set({ top: undefined }); }} />
 
-      <div className="photo-row">
+      <div className="row" style={{ flexWrap: "wrap", gap: 8, paddingTop: 12, borderTop: "1px solid var(--line)" }}>
+        <span className="small muted" style={{ flex: 1 }}>
+          Main and gallery photos are cleaned up automatically when added (camera or file): white background, light and colour fixed.
+        </span>
+        {(photos.main || (photos.gallery ?? []).length > 0) && <button type="button" className="btn sm ghost" disabled={!!busy} onClick={cleanSaved}>✨ Clean up saved photos</button>}
+      </div>
+      {cleanMsg && <div className="small" style={{ color: "#2f855a" }}>{cleanMsg}</div>}
+
+      <div className="photo-row" id="photo-main">
         <div className="photo-slot">
           <b>4. Main photo (shop list)</b>
           <div className="small muted">Shown on the product cards and first in the gallery.</div>
@@ -328,8 +443,12 @@ export default function ProductPhotos({ photos = {}, onChange, pending, onPendin
       </div>
 
       {camera && (
-        <CameraCapture kind="plain" title={camera === "main" ? "Main photo" : "More photos"} onClose={() => setCamera(null)}
-          onCapture={(c) => { const which = camera; setCamera(null); uploadCanvases([[c, "Camera photo"]], which === "main" ? addMain : addGallery); }} />
+        <CameraCapture kind="plain" title={camera === "main" ? "Main photo" : "More photos"} onClose={() => { setCamera(null); if (guided === "main") setGuided(null); }}
+          onCapture={(c) => {
+            const which = camera;
+            setCamera(null);
+            uploadCanvases([[c, "Camera photo"]], (urls) => { (which === "main" ? addMain : addGallery)(urls); if (which === "main") stepDone("main"); });
+          }} />
       )}
     </div>
   );

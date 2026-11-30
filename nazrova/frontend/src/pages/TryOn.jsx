@@ -31,7 +31,7 @@ export default function TryOn() {
 
   const choose = (p) => { setSp({ p: p.slug }, { replace: true }); setVi(0); };
   const shownTint = tint ?? current?.model.tint ?? "clear";
-  const settings = useMemo(() => current && { model: current.model, photos: current.photos, color: variant.colorHex, tint: shownTint, size, lift },
+  const settings = useMemo(() => current && { model: current.model, photos: current.photos, frameMm: current.size?.frameWidth, color: variant.colorHex, tint: shownTint, size, lift },
     [current, variant, shownTint, size, lift]);
 
   return (

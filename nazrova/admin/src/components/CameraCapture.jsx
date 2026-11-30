@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   autoTempleRect, checkFrontPhoto, checkSidePhoto, checkTopPhoto, cropCanvas, cropToContent, cutOutFrame, guessSideFacing,
-  onWhite,
+  onWhite, cleanProductPhoto,
 } from "@nazrova/shared";
 
 const LIVE_MAX = 420; // size of the picture that is checked live (small = fast)
@@ -187,7 +187,7 @@ export default function CameraCapture({ kind, title, onCapture, onClose }) {
     const boxPhoto = grab(video.current, region, 2400);
     setFlash(true);
     // main / gallery photos are saved on white straight away; front / side / top are cut out by their slot
-    setTimeout(() => onCapture(kind === "plain" ? onWhite(cutFor(kind, boxPhoto)) : boxPhoto), 180);
+    setTimeout(() => onCapture(kind === "plain" ? cleanProductPhoto(boxPhoto).canvas : boxPhoto), 180);
   }
 
   function tick() {

@@ -12,7 +12,7 @@ function Glasses({ model, color, tint, fold, float }) {
 }
 
 /** 3D frame built from the product's own front + side photos. */
-function PhotoGlasses({ photos, tint, templeRatio, fold, float, onError }) {
+function PhotoGlasses({ photos, tint, templeRatio, size, fold, float, onError }) {
   const [prepared, setPrepared] = useState(null);
   useEffect(() => {
     let live = true;
@@ -21,7 +21,8 @@ function PhotoGlasses({ photos, tint, templeRatio, fold, float, onError }) {
     return () => { live = false; };
   }, [photos.front, photos.side, photos.sideFacing]);
   const tuneKey = JSON.stringify(photos.tune ?? {});
-  const obj = useMemo(() => prepared && buildPhotoGlasses(prepared, { width: 1.4, tint, templeRatio, tune: photos.tune }), [prepared, tint, templeRatio, tuneKey]);
+  const sizeKey = JSON.stringify(size ?? {});
+  const obj = useMemo(() => prepared && buildPhotoGlasses(prepared, { width: 1.4, tint, templeRatio, size, tune: photos.tune }), [prepared, tint, templeRatio, tuneKey, sizeKey]);
   return obj ? <Spin obj={obj} fold={fold} float={float} /> : null;
 }
 
@@ -93,7 +94,7 @@ export default function GlassesViewer({
           <Lightformer form="circle" intensity={2} position={[0, -3, 2]} scale={3} />
         </Environment>
         {usePhotos
-          ? <PhotoGlasses photos={photos} tint={tint ?? model?.tint} templeRatio={templeRatio} fold={fold} float={float}
+          ? <PhotoGlasses photos={photos} tint={tint ?? model?.tint} templeRatio={templeRatio} size={size} fold={fold} float={float}
               onError={(e) => { console.warn(e); setPhotoFailed(true); }} />
           : <Glasses model={model} color={color} tint={tint} fold={fold} float={float} />}
         <ContactShadows position={[0, -0.55, 0]} opacity={0.35} scale={4} blur={2.4} far={1.2} />

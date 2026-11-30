@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
-import { CATEGORIES, GENDERS, MATERIALS, RIMS, SHAPES, TINTS, normalizeModel, PHOTO_TUNE, photoTune, designFromPhoto, loadImage, measureTop } from "@nazrova/shared";
+import { CATEGORIES, GENDERS, MATERIALS, RIMS, SHAPES, TINTS, normalizeModel, PHOTO_TUNE, photoTune, designFromPhoto, loadImage, autoPhotoTune, guessSideFacing, backgroundCheck } from "@nazrova/shared";
 import { FrameThumb } from "@nazrova/shared/react";
 import { api } from "../api.js";
 import { useAdmin } from "../App.jsx";
 import { swatchStyle } from "../components/ui.jsx";
-import ProductPhotos, { canvasToPng } from "../components/ProductPhotos.jsx";
+import ProductPhotos, { canvasToPng, missingPhotos } from "../components/ProductPhotos.jsx";
 import { uploadImage } from "../api.js";
 
 const GlassesViewer = lazy(() => import("@nazrova/shared/viewer"));
@@ -32,6 +32,16 @@ export default function ProductEdit() {
   const [view, setView] = useState("angle");
   const [photoColour, setPhotoColour] = useState(null); // frame colour measured from the front photo
   const [designMsg, setDesignMsg] = useState("");
+  const [tuneMsg, setTuneMsg] = useState("");
+  const [openGroups, setOpenGroups] = useState({ Front: true, Temples: true });
+  const accepted = useRef({}); // the latest accepted cut-outs this visit: front, side, sideBase, sideFacing, top
+  const autoRanFor = useRef(null);
+
+  useEffect(() => {
+    if (!p?.id || autoRanFor.current === p.id) return;
+    autoRanFor.current = p.id;
+    if (p.photos?.front && !p.photos?.tune) runAutoTune("Auto-tuned from your photos. Press Save product to keep it.");
+  }, [p?.id]);
 
   useEffect(() => {
     if (id) api(`/admin/products/${id}`).then((x) => setP({ ...x, comparePrice: x.comparePrice ?? "" })).catch((e) => setError(e.message));
@@ -54,8 +64,17 @@ export default function ProductEdit() {
 
   async function save(e) {
     e.preventDefault();
-    setBusy(true);
     setError("");
+    // once a product uses photos, the whole set is needed so its 3D is accurate
+    if (pending.front || photos.front) {
+      const missing = missingPhotos(photos, pending, p.size);
+      if (missing.length) {
+        setError(`The photo set isn't complete. Still needed: ${missing.join(", ")}. Use "Take all photos (guided)" in Photos.`);
+        document.querySelector(".photo-set")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+    }
+    setBusy(true);
     try {
       const uploaded = { ...photos };
       for (const k of ["front", "side", "top"]) if (pending[k]) uploaded[k] = await uploadImage(await canvasToPng(pending[k]));
@@ -87,11 +106,39 @@ export default function ProductEdit() {
     setPhotoColour(d.color);
     setDesignMsg("Drawn design updated from the front photo.");
   };
-  // Front curve and temple spread measured from the top photo go into the 3D fine-tuning
-  const applyTop = (cut) => {
-    const t = measureTop(cut);
-    if (t) setPhotos((ph) => ({ ...ph, tune: { ...(ph.tune ?? {}), wrap: t.wrap, spread: t.spread } }));
+  // Automatic tuning: everything that can be measured from the photos and the mm sizes (temple length, front
+  // thickness, curve, spread, light, finish). Runs by itself when a front / side / top photo is accepted.
+  async function runAutoTune(done) {
+    const a = accepted.current;
+    const ph = photos;
+    const front = a.front ?? pending.front ?? ph.front;
+    if (!front) return;
+    setTuneMsg("Auto-tuning…");
+    try {
+      const { tune: measured, notes } = await autoPhotoTune({
+        front,
+        side: a.side ?? ph.side, sideBase: a.sideBase, sideFacing: a.sideFacing ?? ph.sideFacing,
+        top: a.top ?? pending.top ?? ph.top,
+        frontBackground: a.frontBackground,
+      }, { size: p.size, material: p.material });
+      setPhotos((x) => ({ ...x, tune: { ...(x.tune ?? {}), ...measured } }));
+      setTuneMsg((done ? done + " " : "Auto-tuned: ") + notes.join(", ") + ".");
+    } catch (e) {
+      setTuneMsg("Auto-tune: " + e.message);
+    }
+  }
+  const onFrontAccepted = (cut, _base, source) => {
+    Object.assign(accepted.current, { front: cut, frontBackground: source ? backgroundCheck(source) : null });
+    applyDesign(cut);
+    runAutoTune();
   };
+  const onSideAccepted = (arm, base) => {
+    Object.assign(accepted.current, { side: arm, sideBase: base, sideFacing: guessSideFacing(arm) });
+    runAutoTune();
+  };
+  const onTopAccepted = (cut) => { accepted.current.top = cut; runAutoTune(); };
+  const autoTune = () => runAutoTune();
+
   async function designFromSaved() {
     setDesignMsg("");
     try { applyDesign(pending.front ?? await loadImage(photos.front)); } catch (e) { setDesignMsg(e.message); }
@@ -168,7 +215,7 @@ export default function ProductEdit() {
             </div>
           </div>
 
-          <ProductPhotos photos={photos} onChange={setPhotos} pending={pending} onPending={setPending} onFrontAccepted={applyDesign} onTopAccepted={applyTop} />
+          <ProductPhotos photos={photos} onChange={setPhotos} pending={pending} onPending={setPending} onFrontAccepted={onFrontAccepted} onSideAccepted={onSideAccepted} onTopAccepted={onTopAccepted} size={p.size} />
 
           <div className="card flush">
             <div className="row" style={{ padding: "16px 18px 8px" }}>
@@ -240,14 +287,33 @@ export default function ProductEdit() {
             {photoMode ? (
               <>
                 <div className="row"><b style={{ flex: 1 }}>Fine-tune the photo 3D</b>
-                  <button type="button" className="btn sm ghost" onClick={() => setPhotos((ph) => ({ ...ph, tune: undefined }))}>Reset</button>
+                  <button type="button" className="btn sm" onClick={autoTune}>✨ Auto-tune</button>
+                  <button type="button" className="btn sm ghost" onClick={() => { setPhotos((ph) => ({ ...ph, tune: undefined })); setTuneMsg(""); }}>Reset</button>
                 </div>
-                <p className="small muted" style={{ margin: 0 }}>Turn the frame with the view buttons while you adjust. Saved with the product.</p>
-                {Object.entries(PHOTO_TUNE).map(([k, d]) => (
-                  <label key={k} className="f"><span>{d.label}: {k === "templeLength" && !tune[k] ? "auto (from mm sizes)" : Number(tune[k]).toFixed(d.step < 0.01 ? 3 : d.step < 1 ? 2 : 1)}</span>
-                    <input type="range" min={d.min} max={d.max} step={d.step} value={tune[k]} style={{ width: "100%" }}
-                      onChange={(e) => setPhotos((ph) => ({ ...ph, tune: { ...(ph.tune ?? {}), [k]: Number(e.target.value) } }))} />
-                  </label>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Tuning runs by itself when you add photos: temple length from the mm sizes in Details, front thickness from the
+                  side photo, curve and spread from the top photo, light and finish. Press Auto-tune again after changing the mm sizes.
+                  The sliders are only for small touch-ups.
+                </p>
+                {tuneMsg && <div className="small">{tuneMsg}</div>}
+                {[...new Set(Object.values(PHOTO_TUNE).map((d) => d.group))].map((group) => (
+                  <div key={group} className="tune-group">
+                    <button type="button" className="tune-head" aria-expanded={!!openGroups[group]}
+                      onClick={() => setOpenGroups((o) => ({ ...o, [group]: !o[group] }))}>
+                      <span>{openGroups[group] ? "▾" : "▸"} {group}</span>
+                      {Object.entries(PHOTO_TUNE).some(([k, d]) => d.group === group && tune[k] !== d.value) && <span className="small muted">changed</span>}
+                    </button>
+                    {openGroups[group] && Object.entries(PHOTO_TUNE).filter(([, d]) => d.group === group).map(([k, d]) => (
+                      <label key={k} className="f tune-row">
+                        <span>{d.label}: <b>{k === "templeLength" && !tune[k] ? "auto (from mm sizes)" : Number(tune[k]).toFixed(d.step < 0.01 ? 3 : d.step < 1 ? 2 : 1)}</b>
+                          {tune[k] !== d.value && <button type="button" className="link-btn" onClick={(e) => { e.preventDefault(); setPhotos((ph) => { const t = { ...(ph.tune ?? {}) }; delete t[k]; return { ...ph, tune: t }; }); }}>reset</button>}
+                        </span>
+                        <input type="range" min={d.min} max={d.max} step={d.step} value={tune[k]} style={{ width: "100%" }}
+                          onChange={(e) => setPhotos((ph) => ({ ...ph, tune: { ...(ph.tune ?? {}), [k]: Number(e.target.value) } }))} />
+                      </label>
+                    ))}
+                    {openGroups[group] && group === "AI try-on" && <p className="small muted" style={{ margin: 0 }}>Check these on the website's AI Try-On page with this frame.</p>}
+                  </div>
                 ))}
                 <details>
                   <summary className="small" style={{ cursor: "pointer" }}>Drawn design (only used where there is no photo)</summary>

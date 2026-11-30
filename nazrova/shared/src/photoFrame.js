@@ -11,24 +11,43 @@
 const MAX_SIDE = 1400;
 
 /**
- * Fine-tuning for the photo 3D model (photos.tune). Every value has a safe range; the admin sets them with sliders.
- *   wrap        how much the front curves back at the sides (fraction of the frame width)
- *   thickness   front thickness (fraction of the frame width)
- *   templeLength temple length / frame width (0 = use the product's temple and frame width in mm)
- *   hinge       move the hinges up (+) or down (−), fraction of the front height (0 = found from the photo)
- *   tilt        temple tilt in degrees (− = tips go down)
- *   spread      how far the open temples splay outwards, degrees
- *   inset       move the hinges in (+) or out (−), fraction of the frame width
+ * Fine-tuning for the photo 3D model and the try-on (photos.tune). Every value has a safe range and a group;
+ * the admin sets them with sliders. Lengths are fractions of the frame width unless said otherwise.
+ * templeLength 0 = worked out from the photo and the mm sizes (lens width, temple length).
  */
 export const PHOTO_TUNE = {
-  wrap: { label: "Front curve", min: 0, max: 0.16, step: 0.005, value: 0.06 },
-  thickness: { label: "Front thickness", min: 0.005, max: 0.07, step: 0.001, value: 0.028 },
-  templeLength: { label: "Temple length", min: 0, max: 1.5, step: 0.01, value: 0 },
-  hinge: { label: "Hinge height", min: -0.4, max: 0.4, step: 0.01, value: 0 },
-  tilt: { label: "Temple tilt (°)", min: -20, max: 20, step: 0.5, value: 0 },
-  spread: { label: "Temple spread (°)", min: -10, max: 20, step: 0.5, value: 0 },
-  inset: { label: "Hinge in / out", min: -0.06, max: 0.06, step: 0.002, value: 0.01 },
+  wrap: { group: "Front", label: "Front curve", min: 0, max: 0.16, step: 0.005, value: 0.06 },
+  thickness: { group: "Front", label: "Front thickness", min: 0.005, max: 0.07, step: 0.001, value: 0.028 },
+  panto: { group: "Front", label: "Front tilt (°)", min: -15, max: 15, step: 0.5, value: 0 },
+  lensDepth: { group: "Lenses", label: "Lens set back", min: 0, max: 0.04, step: 0.001, value: 0.014 },
+  lensBulge: { group: "Lenses", label: "Lens bulge", min: 0, max: 0.05, step: 0.001, value: 0.008 },
+  templeLength: { group: "Temples", label: "Temple length", min: 0, max: 1.5, step: 0.01, value: 0 },
+  templeThickness: { group: "Temples", label: "Temple thickness", min: 0.001, max: 0.03, step: 0.001, value: 0.006 },
+  hinge: { group: "Temples", label: "Hinge height", min: -0.4, max: 0.4, step: 0.01, value: 0 },
+  inset: { group: "Temples", label: "Hinge in / out", min: -0.06, max: 0.06, step: 0.002, value: 0.01 },
+  joint: { group: "Temples", label: "Temple joint (− back, + into the front)", min: -0.03, max: 0.05, step: 0.001, value: 0 },
+  tilt: { group: "Temples", label: "Temple tilt (°)", min: -20, max: 20, step: 0.5, value: 0 },
+  spread: { group: "Temples", label: "Temple spread (°)", min: -10, max: 20, step: 0.5, value: 0 },
+  brightness: { group: "Colour & finish", label: "Brightness", min: 0.6, max: 1.5, step: 0.01, value: 1 },
+  contrast: { group: "Colour & finish", label: "Contrast", min: 0.6, max: 1.6, step: 0.01, value: 1 },
+  saturation: { group: "Colour & finish", label: "Colour strength", min: 0, max: 2, step: 0.01, value: 1 },
+  warmth: { group: "Colour & finish", label: "Warmth (− cooler, + warmer)", min: -1, max: 1, step: 0.01, value: 0 },
+  photoLight: { group: "Colour & finish", label: "True photo colours", min: 0, max: 1, step: 0.01, value: 0.6 },
+  finish: { group: "Colour & finish", label: "Finish (matte → metal)", min: 0, max: 1, step: 0.01, value: 0.2 },
+  tryonScale: { group: "AI try-on", label: "Try-on size", min: 0.8, max: 1.25, step: 0.01, value: 1 },
+  tryonLift: { group: "AI try-on", label: "Try-on height (− up, + down)", min: -0.12, max: 0.12, step: 0.005, value: 0 },
 };
+
+/** Temple length as a fraction of the front photo's width, from the real sizes (lens width + temple length in mm). */
+export function calibratedTempleLength(front, size) {
+  const lensMm = Number(size?.lensWidth), templeMm = Number(size?.temple), frameMm = Number(size?.frameWidth);
+  if (front?.lensPx && lensMm > 0 && templeMm > 0) {
+    const frontMm = (front.canvas.width / front.lensPx) * lensMm; // how wide the front photo is in mm
+    return Math.min(1.5, Math.max(0.5, templeMm / frontMm));
+  }
+  if (templeMm > 0 && frameMm > 0) return Math.min(1.5, Math.max(0.5, templeMm / frameMm));
+  return 145 / 140;
+}
 
 /** Fill in and clamp tuning values. */
 export function photoTune(t = {}) {
@@ -155,6 +174,27 @@ export function cutOutFrame(src, { tolerance = 42, clearLenses = true, throughLe
     });
   }
 
+  // soft shadows and creases in the surface: grow the background into neighbours that change only gently and are
+  // not far from the background colour. A frame's edge is a sharp change, so the growth stops there.
+  {
+    const bgLum = (bg[0] + bg[1] + bg[2]) / 3;
+    const queue = new Int32Array(w * h);
+    let head = 0, tail = 0;
+    for (let p = 0; p < w * h; p++) if (clear[p]) queue[tail++] = p;
+    const STEP = 6.5, FAR = tolerance * 2.4;
+    while (head < tail) {
+      const p = queue[head++];
+      const x = p % w;
+      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p >= w ? p - w : -1, p < w * (h - 1) ? p + w : -1]) {
+        if (q < 0 || clear[q] || dist[q] > FAR) continue;
+        const i = p * 4, j = q * 4;
+        if (Math.hypot(d[i] - d[j], d[i + 1] - d[j + 1], d[i + 2] - d[j + 2]) > STEP) continue;
+        if ((d[j] + d[j + 1] + d[j + 2]) / 3 < bgLum * 0.55) continue;
+        clear[q] = 1;
+        queue[tail++] = q;
+      }
+    }
+  }
   for (let p = 0; p < w * h; p++) {
     if (clear[p]) { d[p * 4 + 3] = 0; continue; }
     // soften the edge: pixels touching the background and still close to its colour fade out a little
@@ -191,11 +231,20 @@ export function despeckle(c) {
   const regions = [];
   eachRegion(solid, new Uint8Array(w * h), w, h, (r) => regions.push(r));
   if (regions.length < 2) return c;
-  const largest = Math.max(...regions.map((r) => r.length));
-  const keep = Math.max(w * h * 0.0015, largest * 0.04);
+  const largest = regions.reduce((a, r) => (r.length > a.length ? r : a));
+  const keep = Math.max(w * h * 0.0015, largest.length * 0.04);
+  const boxOf = (r) => {
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (const p of r) { const x = p % w, y = (p / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return { x0, y0, x1, y1 };
+  };
+  // pieces away from the frame (marks on the surface) go, even big ones
+  const L = boxOf(largest), m = Math.max(w, h) * 0.03;
+  const nearFrame = (b) => b.x1 >= L.x0 - m && b.x0 <= L.x1 + m && b.y1 >= L.y0 - m && b.y0 <= L.y1 + m;
   let changed = false;
   for (const r of regions) {
-    if (r.length >= keep) continue;
+    if (r === largest) continue;
+    if (r.length >= keep && (r.length >= largest.length * 0.3 || nearFrame(boxOf(r)))) continue;
     for (const p of r) d[p * 4 + 3] = 0;
     changed = true;
   }
@@ -315,12 +364,17 @@ function analyseFront(c) {
   const mctx = mask.getContext("2d");
   const md = mctx.createImageData(w, h);
   let sumY = 0, count = 0;
+  const lx = [w, -1, w, -1]; // left lens x0/x1, right lens x0/x1
   for (let p = 0; p < w * h; p++) {
     if (!lens[p]) continue;
     md.data[p * 4] = md.data[p * 4 + 1] = md.data[p * 4 + 2] = md.data[p * 4 + 3] = 255;
     sumY += Math.floor(p / w);
     count++;
+    const x = p % w, k = x < w / 2 ? 0 : 2;
+    if (x < lx[k]) lx[k] = x;
+    if (x > lx[k + 1]) lx[k + 1] = x;
   }
+  const lensPx = lx[1] > lx[0] && lx[3] > lx[2] ? ((lx[1] - lx[0]) + (lx[3] - lx[2])) / 2 : 0;
   mctx.putImageData(md, 0, 0);
   // grow the mask a few pixels so the tint tucks under the rim
   const grown = document.createElement("canvas");
@@ -345,6 +399,8 @@ function analyseFront(c) {
     lensMask: count ? grown : null,
     eyeLine: count ? sumY / count / h : 0.5, // fraction of the height, from the top
     hinge: ys.length ? median(ys) / h : 0.35,
+    ...hingeEnds(d, w, h, ys.length ? median(ys) : h * 0.35),
+    lensPx, // average lens width in pixels (0 = no clear lens openings, e.g. sunglasses)
     hingeColor: rs.length ? `#${hx(median(rs))}${hx(median(gs))}${hx(median(bs))}` : "#1e1028", // for drawn temples
   };
 }
@@ -375,6 +431,19 @@ export function trimLensEnd(c, facing) {
   out.height = h;
   out.getContext("2d").drawImage(c, facing === "right" ? 0 : cut, 0, out.width, h, 0, 0, out.width, h);
   return cropToContent(despeckle(out), 0.005);
+}
+
+/**
+ * Where the frame ends on the left and right at hinge height (fractions of the width). The front photo can be
+ * wider than the hinges (e.g. arm tips showing lower down), so the temples are joined here, not at the photo edge.
+ */
+function hingeEnds(d, w, h, hy) {
+  let left = w, right = -1;
+  for (let y = Math.max(0, Math.round(hy - h * 0.06)); y <= Math.min(h - 1, Math.round(hy + h * 0.06)); y++) {
+    for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 120) { if (x < left) left = x; break; }
+    for (let x = w - 1; x >= 0; x--) if (d[(y * w + x) * 4 + 3] > 120) { if (x > right) right = x; break; }
+  }
+  return right < 0 ? { hingeL: 0, hingeR: 1 } : { hingeL: left / w, hingeR: (right + 1) / w };
 }
 
 /** Height of the temple arm in a side cut-out (fraction from the top), measured along its middle. */
@@ -550,7 +619,7 @@ export function backgroundCheck(src) {
   const dist = px.map((p) => Math.hypot(p[0] - med[0], p[1] - med[1], p[2] - med[2])).sort((a, b) => a - b);
   const spread = dist[Math.floor(dist.length * 0.75)];
   const brightness = (med[0] + med[1] + med[2]) / 3;
-  return { ok: spread <= 30, brightness, spread };
+  return { ok: spread <= 30, brightness, spread, color: med };
 }
 
 const check = (ok, text, fix) => ({ ok: !!ok, text, fix });
@@ -848,4 +917,158 @@ export function autoTempleRect(cut) {
 export function checkPlainPhoto(src) {
   const { w, h } = sizeOf(src);
   return [check(Math.max(w, h) >= 600, "Photo is sharp enough (at least 600 px)", SIZE_FIX)];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Automatic tuning: measure everything that can be measured from the photos and the product's mm sizes,
+// so a frame looks right in 3D without touching a slider.
+
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+/** How wide the front photo is in mm (from the lens width, or the frame width between the hinges). */
+export function frontWidthMm(front, size) {
+  const lensMm = Number(size?.lensWidth), frameMm = Number(size?.frameWidth);
+  if (front?.lensPx && lensMm > 0) return (front.canvas.width / front.lensPx) * lensMm;
+  const between = (front?.hingeR ?? 1) - (front?.hingeL ?? 0);
+  if (frameMm > 0 && between > 0.3) return frameMm / between;
+  return null;
+}
+
+/**
+ * Light and colour correction from the photo's background. A plain light surface (white paper) should look white:
+ * if it came out dim, the photo was taken in low light; if it came out yellow or blue, the light was coloured.
+ * Coloured surfaces (a wooden table) are left alone, as are photos whose background was already removed.
+ */
+function lightFromBackground(bg) {
+  if (!bg || bg.transparent || !bg.color) return null;
+  const [r, g, b] = bg.color;
+  const bright = (r + g + b) / 3;
+  const cast = Math.max(r, g, b) - Math.min(r, g, b);
+  if (bright < 110 || cast > 90) return null; // not a white-ish surface: nothing to compare with
+  return {
+    brightness: r3(Math.min(1.35, Math.max(1, 238 / bright))),
+    warmth: r3(Math.min(1, Math.max(-1, (-(r - b) / (r + b)) * 5))), // yellow paper → cooler, blue paper → warmer
+  };
+}
+
+/** Thickness of the front in pixels, seen edge-on at the hinge end of an exact side photo. */
+function frontDepthPx(base, facing) {
+  const { w, h, m } = solidMask(base);
+  const tall = new Array(w).fill(0);
+  for (let x = 0; x < w; x++) {
+    let top = -1, bottom = -1;
+    for (let y = 0; y < h; y++) if (m[y * w + x]) { if (top < 0) top = y; bottom = y; }
+    tall[x] = top < 0 ? 0 : bottom - top + 1;
+  }
+  const arm = median(tall.slice(Math.round(w * 0.3), Math.round(w * 0.7)).filter(Boolean));
+  if (!arm) return 0;
+  let depth = 0;
+  for (let i = 0; i < w * 0.25; i++) {
+    const x = facing === "right" ? w - 1 - i : i;
+    if (tall[x] > arm * 2.2) depth++;
+    else if (depth) break;
+  }
+  return depth;
+}
+
+/**
+ * Work out the photo 3D tuning automatically.
+ * @param photos  { front, side, sideBase (whole side cut-out, before the arm was picked), sideFacing, top,
+ *                  frontBackground (backgroundCheck() of the original front photo) }
+ *                each a URL or a canvas; only front is required
+ * @param product { size (mm sizes), material }
+ * @returns { tune, notes } — tune holds only the measured values; notes says what was measured from what
+ */
+export async function autoPhotoTune(photos, product = {}) {
+  const size = product.size ?? {};
+  const prep = await preparePhotoFrame({ front: photos.front });
+  const F = prep.front;
+  const tune = {}, notes = [];
+  const frontMm = frontWidthMm(F, size);
+
+  // temple length from the real sizes
+  tune.templeLength = Math.round(calibratedTempleLength(F, size) * 100) / 100;
+  notes.push(F.lensPx ? `temple length from the ${size.lensWidth} mm lens width` : "temple length from the frame width");
+
+  // joint: temples meet the frame where it really ends (measured), sitting straight
+  Object.assign(tune, { hinge: 0, tilt: 0, inset: 0.004, joint: 0 });
+
+  // front thickness from an exact side photo (the front is seen edge-on at the hinge end)
+  if (photos.sideBase && photos.side && frontMm && Number(size.temple) > 0) {
+    const base = await asCanvas(photos.sideBase);
+    const arm = await asCanvas(photos.side);
+    const facing = photos.sideFacing === "right" ? "right" : "left";
+    const depthPx = frontDepthPx(base, facing);
+    const armPx = trimLensEnd(arm, facing).width;
+    if (depthPx && armPx) {
+      const depthMm = (depthPx / armPx) * Number(size.temple);
+      // real fronts are about 2-9 mm thick; anything else means the photo showed more than the front edge
+      if (depthMm >= 2 && depthMm <= 9) {
+        tune.thickness = r3(Math.min(0.07, Math.max(0.01, depthMm / frontMm)));
+        notes.push(`front thickness ${depthMm.toFixed(1)} mm from the side photo`);
+      } else {
+        notes.push("front thickness not measured (the side photo isn't exactly side-on at the front)");
+      }
+    }
+  }
+
+  // front curve and temple spread from the top photo
+  if (photos.top) {
+    const t = measureTop(await asCanvas(photos.top));
+    if (t) { tune.wrap = t.wrap; tune.spread = t.spread; notes.push("front curve and temple spread from the top photo"); }
+  }
+
+  // light and colour: from the background of the original front photo (white paper should look white)
+  const lv = lightFromBackground(photos.frontBackground);
+  if (lv) {
+    Object.assign(tune, lv);
+    if (lv.brightness > 1.01 || Math.abs(lv.warmth) > 0.05) notes.push("light and colour corrected from the white background");
+  }
+
+  // finish from the material
+  const metal = product.material === "metal";
+  tune.finish = metal ? 0.7 : product.material === "tr90" ? 0.15 : 0.25;
+  tune.photoLight = metal ? 0.45 : 0.6;
+  notes.push(`${metal ? "metal" : "plastic"} finish`);
+  return { tune, notes };
+}
+
+/**
+ * A copy of the picture with brightness / contrast / colour strength / warmth applied
+ * (the same canvas when nothing changes). warmth: + = warmer (more red, less blue), − = cooler.
+ */
+export function adjustColours(canvas, { brightness = 1, contrast = 1, saturation = 1, warmth = 0 } = {}) {
+  if (brightness === 1 && contrast === 1 && saturation === 1 && !warmth) return canvas;
+  const out = document.createElement("canvas");
+  out.width = canvas.width;
+  out.height = canvas.height;
+  const g = out.getContext("2d");
+  g.filter = `brightness(${brightness}) contrast(${contrast}) saturate(${saturation})`;
+  g.drawImage(canvas, 0, 0);
+  if (warmth) {
+    const img = g.getImageData(0, 0, out.width, out.height);
+    const d = img.data, kr = 1 + 0.2 * warmth, kb = 1 - 0.2 * warmth;
+    for (let i = 0; i < d.length; i += 4) { d[i] = Math.min(255, d[i] * kr); d[i + 2] = Math.min(255, d[i + 2] * kb); }
+    g.putImageData(img, 0, 0);
+  }
+  return out;
+}
+
+/**
+ * Clean up a normal product photo (main / gallery), uploaded or taken with the camera:
+ * on a plain background the frame is cut out, light and colour are corrected from that background, and it is
+ * placed on white; a photo whose background was already removed is placed on white. Other photos (worn on a
+ * face, in a room) are kept as they are, because there is nothing to correct them against.
+ * Returns { canvas, cleaned, note }.
+ */
+export function cleanProductPhoto(src) {
+  const bg = backgroundCheck(src);
+  if (bg.transparent) return { canvas: onWhite(cropToContent(toCanvas(src, 2400))), cleaned: true, note: "placed on white" };
+  if (!bg.ok) return { canvas: toCanvas(src, 2400), cleaned: false, note: "kept as it is (no plain background)" };
+  const cut = cutOutFrame(src, { clearLenses: true, throughLens: false });
+  const { w, h } = sizeOf(toCanvas(src));
+  const share = (cut.width * cut.height) / (w * h);
+  if (share > 0.92 || share < 0.01) return { canvas: toCanvas(src, 2400), cleaned: false, note: "kept as it is (frame not found)" };
+  const light = lightFromBackground(bg);
+  return { canvas: onWhite(light ? adjustColours(cut, light) : cut), cleaned: true, note: light ? "white background, light and colour fixed" : "white background" };
 }
