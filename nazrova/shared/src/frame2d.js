@@ -6,14 +6,17 @@
 
 import { lensOutline, shapeRatio, topArc } from "./lensShapes.js";
 
+// `kind`: "clear" lenses for everyday/computer use, "sun" for sunglasses. `swatch` is the picker dot colour.
 export const TINTS = {
-  clear:    { label: "Clear",         fill: "rgba(255,255,255,0.06)", three: { color: "#ffffff", opacity: 0.12 } },
-  bluecut:  { label: "Blue-cut",      fill: "rgba(150,195,255,0.16)", three: { color: "#bcd6ff", opacity: 0.2 } },
-  grey:     { label: "Sun grey",      fill: "rgba(20,22,28,0.62)",    three: { color: "#1b1d22", opacity: 0.78 } },
-  brown:    { label: "Sun brown",     fill: "rgba(92,52,20,0.58)",    three: { color: "#5c3414", opacity: 0.74 } },
-  green:    { label: "G-15 green",    fill: "rgba(38,62,40,0.6)",     three: { color: "#2a3f2b", opacity: 0.76 } },
-  rose:     { label: "Rose",          fill: "rgba(214,120,140,0.42)", three: { color: "#d6788c", opacity: 0.5 } },
-  mirror:   { label: "Violet mirror", fill: "rgba(90,60,160,0.6)",    three: { color: "#5a3ca0", opacity: 0.8, mirror: true } },
+  clear:    { label: "Clear",         kind: "clear", swatch: "#f4f6f8", fill: "rgba(255,255,255,0.06)", three: { color: "#ffffff", opacity: 0.12 } },
+  bluecut:  { label: "Blue-cut",      kind: "clear", swatch: "#9fc4ff", fill: "rgba(140,185,255,0.22)", three: { color: "#a9caff", opacity: 0.26 } },
+  photochromic: { label: "Photochromic (outdoors)", kind: "clear", swatch: "#6b6560", fill: "rgba(70,64,60,0.42)", three: { color: "#4a4440", opacity: 0.55 } },
+  nightdrive: { label: "Night-drive yellow", kind: "clear", swatch: "#f2cd4a", fill: "rgba(242,200,60,0.3)", three: { color: "#f2c83c", opacity: 0.38 } },
+  grey:     { label: "Sun grey",      kind: "sun", swatch: "#1b1d22", fill: "rgba(20,22,28,0.62)",    three: { color: "#1b1d22", opacity: 0.78 } },
+  brown:    { label: "Sun brown",     kind: "sun", swatch: "#5c3414", fill: "rgba(92,52,20,0.58)",    three: { color: "#5c3414", opacity: 0.74 } },
+  green:    { label: "G-15 green",    kind: "sun", swatch: "#2a3f2b", fill: "rgba(38,62,40,0.6)",     three: { color: "#2a3f2b", opacity: 0.76 } },
+  rose:     { label: "Rose",          kind: "sun", swatch: "#d6788c", fill: "rgba(214,120,140,0.42)", three: { color: "#d6788c", opacity: 0.5 } },
+  mirror:   { label: "Violet mirror", kind: "sun", swatch: "#5a3ca0", fill: "rgba(90,60,160,0.6)",    three: { color: "#5a3ca0", opacity: 0.8, mirror: true } },
 };
 
 /** Fill in defaults so every model has the full set of fields. */

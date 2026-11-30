@@ -4,6 +4,7 @@ import { formatPrice, lensPackagesFor, TINTS } from "@nazrova/shared";
 import { api } from "../api.js";
 import { useStore } from "../context/StoreContext.jsx";
 import ProductCard, { Price, Stars, swatchStyle } from "../components/ProductCard.jsx";
+import LensPicker from "../components/LensPicker.jsx";
 import { CameraIcon, HeartIcon, TruckIcon, ReturnIcon, ShieldIcon } from "../components/Icons.jsx";
 
 const GlassesViewer = lazy(() => import("@nazrova/shared/viewer"));
@@ -24,6 +25,7 @@ export default function Product() {
   const [qty, setQty] = useState(1);
   const [view, setView] = useState("angle");
   const [fold, setFold] = useState(0);
+  const [tint, setTint] = useState(null); // lens previewed on the 3D frame (null = the frame's own lens)
 
   useEffect(() => {
     setData(null);
@@ -33,6 +35,7 @@ export default function Product() {
       const first = d.product.variants.findIndex((v) => v.stock > 0);
       setVi(first < 0 ? 0 : first);
       setLensId(lensPackagesFor(d.product.category)[0]?.id);
+      setTint(null);
     }).catch((e) => setError(e.message));
   }, [slug]);
 
@@ -46,6 +49,8 @@ export default function Product() {
   const unit = p.price + (lens?.price ?? 0);
   const stockNote = !v.stock ? ["out", "Out of stock in this colour"] : v.stock <= v.lowStock ? ["low", `Hurry, only ${v.stock} left`] : ["ok", "In stock, ships in 48 hours"];
   const wished = wishlist.includes(p.id);
+  const shownTint = tint ?? p.model.tint ?? "clear";
+  const pickLens = (l) => { setLensId(l.id); if (l.tint) setTint(l.tint); };
   const setEye = (side, k, val) => setRx((r) => ({ ...r, [side]: { ...r[side], [k]: val } }));
 
   const add = (goCheckout) => {
@@ -69,7 +74,7 @@ export default function Product() {
         <div className="viewer-box">
           <div className="viewer">
             <Suspense fallback={<div className="spinner" />}>
-              <GlassesViewer model={p.model} color={v.colorHex} view={view} fold={fold} />
+              <GlassesViewer model={p.model} color={v.colorHex} tint={shownTint} view={view} fold={fold} />
             </Suspense>
             <div className="tools">
               {[["front", "Front"], ["angle", "Angle"], ["side", "Side"], ["top", "Top"]].map(([id, label]) => (
@@ -79,8 +84,12 @@ export default function Product() {
             </div>
             <span className="hint">Drag to spin · scroll to zoom</span>
           </div>
+          <div style={{ marginTop: 14 }}>
+            <b className="small">Try different lenses on this frame</b>
+            <LensPicker value={shownTint} onChange={setTint} />
+          </div>
           <div className="row" style={{ marginTop: 14 }}>
-            <Link to={`/try-on?p=${p.slug}&c=${vi}`} className="btn btn-dark" style={{ flex: 1 }}><CameraIcon width={18} /> Try on with AI</Link>
+            <Link to={`/try-on?p=${p.slug}&c=${vi}&t=${shownTint}`} className="btn btn-dark" style={{ flex: 1 }}><CameraIcon width={18} /> Try on with AI</Link>
             <button className="btn btn-ghost" onClick={() => toggleWish(p.id)} aria-pressed={wished}>
               <HeartIcon width={18} filled={wished} /> {wished ? "Saved" : "Save"}
             </button>
@@ -111,7 +120,7 @@ export default function Product() {
             <b>Choose lenses</b>
             <div className="opt-cards" style={{ marginTop: 10 }}>
               {lenses.map((l) => (
-                <button key={l.id} className={"opt-card" + (l.id === lens.id ? " on" : "")} onClick={() => setLensId(l.id)}>
+                <button key={l.id} className={"opt-card" + (l.id === lens.id ? " on" : "")} onClick={() => pickLens(l)}>
                   <span className="dot" />
                   <span style={{ flex: 1 }}><b>{l.label}</b><span className="muted small">{l.desc}</span></span>
                   <b>{l.price ? "+ " + formatPrice(l.price) : "Free"}</b>

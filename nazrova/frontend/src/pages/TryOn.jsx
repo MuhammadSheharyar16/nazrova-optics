@@ -6,6 +6,8 @@ import { api } from "../api.js";
 import { useStore } from "../context/StoreContext.jsx";
 import TryOnStage from "../tryon/TryOnStage.jsx";
 import { swatchStyle } from "../components/ProductCard.jsx";
+import LensPicker from "../components/LensPicker.jsx";
+import { TINTS } from "@nazrova/shared";
 
 export default function TryOn() {
   const [sp, setSp] = useSearchParams();
@@ -15,6 +17,7 @@ export default function TryOn() {
   const [vi, setVi] = useState(Number(sp.get("c")) || 0);
   const [size, setSize] = useState(1);
   const [lift, setLift] = useState(0);
+  const [tint, setTint] = useState(TINTS[sp.get("t")] ? sp.get("t") : null); // null = the frame's own lens
   const [face, setFace] = useState(null);
   const [looks, setLooks] = useState([]);
 
@@ -27,7 +30,9 @@ export default function TryOn() {
     .sort((a, b) => picks.includes(b.shape) - picks.includes(a.shape)), [products, cat, face]);
 
   const choose = (p) => { setSp({ p: p.slug }, { replace: true }); setVi(0); };
-  const settings = useMemo(() => current && { model: current.model, color: variant.colorHex, size, lift }, [current, variant, size, lift]);
+  const shownTint = tint ?? current?.model.tint ?? "clear";
+  const settings = useMemo(() => current && { model: current.model, color: variant.colorHex, tint: shownTint, size, lift },
+    [current, variant, shownTint, size, lift]);
 
   return (
     <div className="wrap">
@@ -39,7 +44,7 @@ export default function TryOn() {
       <div className="tryon">
         <div>
           {settings ? <TryOnStage settings={settings} onFaceShape={setFace}
-            onSnapshot={(url) => setLooks((l) => [{ url, name: current.name, color: variant.colorName, slug: current.slug }, ...l].slice(0, 6))} /> : <div className="spinner" />}
+            onSnapshot={(url) => setLooks((l) => [{ url, name: current.name, color: `${variant.colorName} · ${TINTS[shownTint].label} lens`, slug: current.slug }, ...l].slice(0, 6))} /> : <div className="spinner" />}
           {looks.length > 0 && (
             <div style={{ marginTop: 24 }}>
               <h3>Your saved looks</h3>
@@ -87,6 +92,10 @@ export default function TryOn() {
                 {current.variants.map((x, i) => (
                   <button key={x.id} className={"swatch lg" + (i === vi ? " on" : "")} style={swatchStyle(x.colorHex)} onClick={() => setVi(i)} aria-label={x.colorName} title={x.colorName} />
                 ))}
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <b className="small">Lens</b>
+                <LensPicker value={shownTint} onChange={setTint} />
               </div>
               <div className="grid-2" style={{ marginTop: 14 }}>
                 <label className="field small"><span>Size {Math.round(size * 100)}%</span>

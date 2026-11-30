@@ -86,6 +86,10 @@ textarea.input { min-height: 90px; resize: vertical; }
   border: 1.5px solid var(--line); background: #fff; font-weight: 600; font-size: 0.85rem; color: var(--ink);
 }
 .chip.on { background: var(--plum); color: #fff; border-color: var(--plum); }
+.lens-picker { display: grid; gap: 8px; margin-top: 8px; }
+.lens-group { display: grid; gap: 4px; }
+.lens-chip { padding: 5px 11px; font-size: 0.78rem; }
+.lens-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.18); flex: none; }
 .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.02em; }
 .badge-ai { background: linear-gradient(90deg, var(--violet), #a35bd6); color: #fff; }
 .badge-sale { background: var(--coral); color: #fff; }

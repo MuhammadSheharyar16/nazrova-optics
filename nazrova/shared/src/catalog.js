@@ -27,16 +27,17 @@ export const RIMS = [
 ];
 
 // Lens packages. `for` lists the categories where the package can be picked.
+// `tint` (optional) is the lens look shown on the 3D viewer / try-on when the package is picked.
 export const LENS_PACKAGES = [
-  { id: "frame-only", label: "Frame only", price: 0, power: false, for: ["eyeglasses", "computer", "kids"],
+  { id: "frame-only", label: "Frame only", price: 0, power: false, tint: "clear", for: ["eyeglasses", "computer", "kids"],
     desc: "Demo lenses. Fit your own lenses later." },
-  { id: "zero-bluecut", label: "Zero power blue-cut", price: 1500, power: false, for: ["eyeglasses", "computer", "kids"],
+  { id: "zero-bluecut", label: "Zero power blue-cut", price: 1500, power: false, tint: "bluecut", for: ["eyeglasses", "computer", "kids"],
     desc: "No power. Filters screen blue light, anti-glare." },
-  { id: "single-vision", label: "Single vision", price: 2500, power: true, for: ["eyeglasses", "computer", "kids"],
+  { id: "single-vision", label: "Single vision", price: 2500, power: true, tint: "clear", for: ["eyeglasses", "computer", "kids"],
     desc: "For near OR far sight. Anti-glare, scratch resistant." },
-  { id: "sv-bluecut", label: "Single vision + blue-cut", price: 3500, power: true, for: ["eyeglasses", "computer", "kids"],
+  { id: "sv-bluecut", label: "Single vision + blue-cut", price: 3500, power: true, tint: "bluecut", for: ["eyeglasses", "computer", "kids"],
     desc: "Your power plus blue-light filter. Best for office work." },
-  { id: "progressive", label: "Progressive", price: 8500, power: true, for: ["eyeglasses"],
+  { id: "progressive", label: "Progressive", price: 8500, power: true, tint: "clear", for: ["eyeglasses"],
     desc: "Near, middle and far in one lens. No visible line." },
   { id: "non-rx-sun", label: "Standard sun lens", price: 0, power: false, for: ["sunglasses"],
     desc: "UV400 lenses that come with the frame." },

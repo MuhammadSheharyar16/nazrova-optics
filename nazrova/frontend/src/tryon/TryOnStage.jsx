@@ -8,7 +8,7 @@ import { CameraIcon, UploadIcon } from "../components/Icons.jsx";
 const MAX_PHOTO_SIDE = 1280;
 
 /**
- * settings: { model, color, size (0.8-1.25), lift (-0.12..0.12) }
+ * settings: { model, color, tint (lens id from TINTS), size (0.8-1.25), lift (-0.12..0.12) }
  * onFaceShape(id) is called with "oval" | "round" | ... when the AI has a guess.
  */
 export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
@@ -51,7 +51,7 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
 
     const raw = computePose(lm, W, H, mirror);
     const pose = smooth ? smoother.current.push(raw) : raw;
-    const { model, color, size, lift } = settingsRef.current;
+    const { model, color, tint, size, lift } = settingsRef.current;
     const FW = pose.width * size;
     const yOff = lift * FW;
     const { X, Y, Z } = pose;
@@ -69,7 +69,7 @@ export default function TryOnStage({ settings, onFaceShape, onSnapshot }) {
     ctx.save();
     ctx.setTransform(X.x, X.y, Y.x, Y.y, pose.x, pose.y);
     ctx.translate(0, yOff);
-    drawFrame2D(ctx, model, color, FW);
+    drawFrame2D(ctx, model, color, FW, { tint });
     ctx.restore();
   }, []);
 
