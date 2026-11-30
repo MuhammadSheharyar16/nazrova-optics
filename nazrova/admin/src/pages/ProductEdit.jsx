@@ -1,0 +1,173 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useNavigate, useParams, Link } from "react-router-dom";
+import { CATEGORIES, GENDERS, MATERIALS, RIMS, SHAPES, TINTS, normalizeModel } from "@nazrova/shared";
+import { FrameThumb } from "@nazrova/shared/react";
+import { api } from "../api.js";
+import { useAdmin } from "../App.jsx";
+import { swatchStyle } from "../components/ui.jsx";
+
+const GlassesViewer = lazy(() => import("@nazrova/shared/viewer"));
+
+const BLANK = {
+  name: "", slug: "", category: "eyeglasses", gender: "unisex", shape: "rectangle", material: "acetate", rim: "full",
+  price: "", comparePrice: "", description: "", featured: false, active: true,
+  model: {}, size: { label: "Medium", frameWidth: 140, lensWidth: 52, bridge: 18, temple: 145 },
+  variants: [{ colorName: "Jet Black", colorHex: "#141018", sku: "", stock: 10, lowStock: 5 }],
+};
+const PRESET_COLOURS = [["Jet Black", "#141018"], ["Havana Tortoise", "tortoise"], ["Crystal Clear", "crystal"], ["Gold", "#C9A54C"], ["Silver", "#B8BCC4"], ["Royal Plum", "#6B3FA0"], ["Midnight Navy", "#1F2A5C"], ["Wine", "#7A1F2B"]];
+
+export default function ProductEdit() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const { notify } = useAdmin();
+  const [p, setP] = useState(id ? null : BLANK);
+  const [vi, setVi] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (id) api(`/admin/products/${id}`).then((x) => setP({ ...x, comparePrice: x.comparePrice ?? "" })).catch((e) => setError(e.message));
+  }, [id]);
+  if (!p) return error ? <div className="err">{error}</div> : <div className="spinner" />;
+
+  const set = (k, v) => setP((x) => ({ ...x, [k]: v }));
+  const setModel = (k, v) => setP((x) => ({ ...x, model: { ...x.model, [k]: v } }));
+  const setSize = (k, v) => setP((x) => ({ ...x, size: { ...x.size, [k]: v } }));
+  const setVar = (i, k, v) => setP((x) => ({ ...x, variants: x.variants.map((y, j) => (j === i ? { ...y, [k]: v } : y)) }));
+  const model = { ...p.model, shape: p.shape, material: p.material, rim: p.rim };
+  const nm = normalizeModel(model);
+  const cur = p.variants[vi] ?? p.variants[0];
+
+  async function save(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const body = { ...p, price: Number(p.price), comparePrice: p.comparePrice ? Number(p.comparePrice) : null };
+      const saved = id ? await api(`/admin/products/${id}`, { method: "PUT", body }) : await api("/admin/products", { method: "POST", body });
+      notify("Product saved");
+      if (!id) nav(`/products/${saved.id}`, { replace: true });
+      else setP({ ...saved, comparePrice: saved.comparePrice ?? "" });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm(`Delete "${p.name}"? If it has orders it will be hidden instead.`)) return;
+    const r = await api(`/admin/products/${id}`, { method: "DELETE" });
+    notify(r.message || "Product deleted");
+    nav("/products");
+  }
+
+  const autoSku = (i) => {
+    const code = (p.name || "NEW").replace(/[^A-Za-z]/g, "").slice(0, 4).toUpperCase();
+    const col = (p.variants[i].colorName || "COL").replace(/[^A-Za-z]/g, "").slice(0, 3).toUpperCase();
+    setVar(i, "sku", `NZ-${code}-${col}${i ? i + 1 : ""}`);
+  };
+
+  return (
+    <form onSubmit={save}>
+      <div className="page-head">
+        <div><div className="small muted"><Link to="/products">Products</Link> /</div><h1>{id ? p.name || "Edit product" : "New product"}</h1></div>
+        <span className="spacer" />
+        {id && <a className="btn ghost" href={(import.meta.env.DEV ? "http://localhost:5180" : "") + `/p/${p.slug}`} target="_blank" rel="noreferrer">View on website ↗</a>}
+        {id && <button type="button" className="btn danger" onClick={remove}>Delete</button>}
+        <button className="btn alt" disabled={busy}>{busy ? "Saving…" : "Save product"}</button>
+      </div>
+      {error && <div className="err" style={{ marginBottom: 14 }} role="alert">{error}</div>}
+
+      <div className="grid g21">
+        <div className="stack">
+          <div className="card stack">
+            <h2>Details</h2>
+            <div className="grid g2">
+              <label className="f"><span>Name</span><input className="input" required value={p.name} onChange={(e) => set("name", e.target.value)} /></label>
+              <label className="f"><span>URL slug (optional)</span><input className="input" value={p.slug} onChange={(e) => set("slug", e.target.value)} placeholder="auto from name" /></label>
+            </div>
+            <div className="grid g3">
+              <label className="f"><span>Category</span><select className="input" value={p.category} onChange={(e) => set("category", e.target.value)}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
+              <label className="f"><span>For</span><select className="input" value={p.gender} onChange={(e) => set("gender", e.target.value)}>{GENDERS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
+              <label className="f"><span>Size label</span><select className="input" value={p.size.label} onChange={(e) => setSize("label", e.target.value)}>{["Narrow", "Medium", "Wide", "Kids"].map((x) => <option key={x}>{x}</option>)}</select></label>
+            </div>
+            <div className="grid g2">
+              <label className="f"><span>Price (Rs)</span><input className="input" type="number" min="1" required value={p.price} onChange={(e) => set("price", e.target.value)} /></label>
+              <label className="f"><span>Was price (Rs, optional, shows a sale)</span><input className="input" type="number" min="0" value={p.comparePrice} onChange={(e) => set("comparePrice", e.target.value)} /></label>
+            </div>
+            <label className="f"><span>Description</span><textarea className="input" value={p.description} onChange={(e) => set("description", e.target.value)} /></label>
+            <div className="grid g4">
+              {[["frameWidth", "Frame width"], ["lensWidth", "Lens width"], ["bridge", "Bridge"], ["temple", "Temple"]].map(([k, label]) => (
+                <label key={k} className="f"><span>{label} (mm)</span><input className="input" type="number" value={p.size[k] ?? ""} onChange={(e) => setSize(k, e.target.value)} /></label>
+              ))}
+            </div>
+            <div className="row">
+              <label className="check"><input type="checkbox" checked={p.active} onChange={(e) => set("active", e.target.checked)} /> Show on website</label>
+              <label className="check"><input type="checkbox" checked={p.featured} onChange={(e) => set("featured", e.target.checked)} /> Featured (bestsellers on home page)</label>
+            </div>
+          </div>
+
+          <div className="card flush">
+            <div className="row" style={{ padding: "16px 18px 8px" }}>
+              <h2 style={{ margin: 0 }}>Colours & stock</h2><span className="spacer" />
+              <button type="button" className="btn sm ghost" onClick={() => { set("variants", [...p.variants, { colorName: "", colorHex: "#141018", sku: "", stock: 0, lowStock: 5 }]); setVi(p.variants.length); }}>+ Add colour</button>
+            </div>
+            <div className="table-scroll">
+              <table className="t">
+                <thead><tr><th>Colour</th><th>Name</th><th>Paint</th><th>SKU</th><th>Stock</th><th>Alert at</th><th></th></tr></thead>
+                <tbody>
+                  {p.variants.map((v, i) => (
+                    <tr key={i} style={i === vi ? { background: "var(--lilac-2)" } : null} onClick={() => setVi(i)}>
+                      <td><span className="sw" style={{ ...swatchStyle(v.colorHex), width: 24, height: 24 }} /></td>
+                      <td><input className="input" required value={v.colorName} onChange={(e) => setVar(i, "colorName", e.target.value)} style={{ minWidth: 120 }} list="colour-names" /></td>
+                      <td>
+                        <div className="row" style={{ gap: 4 }}>
+                          <select className="input" style={{ width: 110 }} value={["tortoise", "crystal"].includes(v.colorHex) ? v.colorHex : "solid"}
+                            onChange={(e) => setVar(i, "colorHex", e.target.value === "solid" ? "#141018" : e.target.value)} aria-label="Paint type">
+                            <option value="solid">Solid</option><option value="tortoise">Tortoise</option><option value="crystal">Crystal</option>
+                          </select>
+                          {!["tortoise", "crystal"].includes(v.colorHex) && <input type="color" value={v.colorHex} onChange={(e) => setVar(i, "colorHex", e.target.value)} aria-label="Colour" style={{ width: 36, height: 34, border: 0, background: "none" }} />}
+                        </div>
+                      </td>
+                      <td><div className="row" style={{ gap: 4 }}><input className="input" required value={v.sku} onChange={(e) => setVar(i, "sku", e.target.value.toUpperCase())} style={{ minWidth: 140 }} /><button type="button" className="btn sm ghost" onClick={() => autoSku(i)} title="Make a SKU">Auto</button></div></td>
+                      <td><input className="input" type="number" min="0" value={v.stock} onChange={(e) => setVar(i, "stock", e.target.value)} style={{ width: 80 }} /></td>
+                      <td><input className="input" type="number" min="0" value={v.lowStock} onChange={(e) => setVar(i, "lowStock", e.target.value)} style={{ width: 70 }} /></td>
+                      <td>{p.variants.length > 1 && <button type="button" className="btn sm danger" onClick={(e) => { e.stopPropagation(); set("variants", p.variants.filter((_, j) => j !== i)); setVi(0); }} aria-label="Remove colour">✕</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <datalist id="colour-names">{PRESET_COLOURS.map(([n]) => <option key={n} value={n} />)}</datalist>
+            </div>
+            <p className="small muted" style={{ padding: "0 18px 14px", margin: 0 }}>Stock changes made here are saved in the stock history. For deliveries, use the Stock page.</p>
+          </div>
+        </div>
+
+        <div className="stack">
+          <div className="card stack">
+            <h2>3D frame design</h2>
+            <div className="preview3d">
+              <Suspense fallback={<div className="spinner" />}>
+                <GlassesViewer model={model} color={cur.colorHex} view="angle" />
+              </Suspense>
+            </div>
+            <div style={{ height: 56 }}><FrameThumb model={model} color={cur.colorHex} /></div>
+            <div className="grid g3">
+              <label className="f"><span>Shape</span><select className="input" value={p.shape} onChange={(e) => set("shape", e.target.value)}>{Object.entries(SHAPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
+              <label className="f"><span>Material</span><select className="input" value={p.material} onChange={(e) => set("material", e.target.value)}>{MATERIALS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
+              <label className="f"><span>Rim</span><select className="input" value={p.rim} onChange={(e) => set("rim", e.target.value)}>{RIMS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label>
+            </div>
+            <label className="f"><span>Lens tint</span><select className="input" value={nm.tint} onChange={(e) => setModel("tint", e.target.value)}>{Object.entries(TINTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
+            {[["lensWidth", "Lens width", 0.32, 0.46, 0.005], ["ratio", "Lens height", 0.4, 1.05, 0.01], ["bridge", "Bridge gap", 0.06, 0.2, 0.005], ["rimThickness", "Rim thickness", 0.008, 0.06, 0.001]].map(([k, label, min, max, step]) => (
+              <label key={k} className="f"><span>{label}: {Number(nm[k]).toFixed(3)}</span>
+                <input type="range" min={min} max={max} step={step} value={nm[k]} onChange={(e) => setModel(k, Number(e.target.value))} style={{ width: "100%" }} />
+              </label>
+            ))}
+            <button type="button" className="btn sm ghost" onClick={() => set("model", nm.tint !== "clear" ? { tint: nm.tint } : {})}>Reset design to shape defaults</button>
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+}

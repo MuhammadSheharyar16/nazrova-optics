@@ -1,0 +1,19 @@
+{
+  "name": "@nazrova/shared",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./three": "./src/three/index.js",
+    "./react": "./src/react/index.js",
+    "./viewer": "./src/react/GlassesViewer.jsx"
+  },
+  "peerDependencies": {
+    "three": "*",
+    "react": "*",
+    "@react-three/fiber": "*",
+    "@react-three/drei": "*"
+  }
+}
